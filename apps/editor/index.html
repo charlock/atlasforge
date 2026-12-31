@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AtlasForge 编辑器 · 图层与快照</title>
+<link rel="stylesheet" href="./dist/main.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2937; }
+  header, #banner, footer { flex: none; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e5e7eb; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .sub { font-size: 12px; color: #6b7280; }
+  header a { font-size: 13px; color: #2563eb; }
+  #banner { display: none; padding: 8px 16px; background: #fef3c7; color: #92400e; font-size: 13px; border-bottom: 1px solid #f59e0b; }
+  #banner.show { display: block; }
+  main { display: flex; flex: 1; min-height: 0; }
+  #map { flex: 1; min-width: 0; min-height: 0; }
+  aside { width: 300px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  aside.left { border-right: 1px solid #e5e7eb; }
+  aside.right { width: 320px; border-left: 1px solid #e5e7eb; }
+  aside section { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }
+  aside h2 { font-size: 13px; margin: 0 0 8px; color: #374151; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  button { padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+  button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  button.danger { color: #b91c1c; border-color: #fecaca; }
+  input[type="text"], input[type="password"], input[type="number"], select, textarea {
+    padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; min-width: 0; }
+  input[type="text"], input[type="password"] { flex: 1; }
+  label.fld { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #4b5563; margin: 6px 0; }
+  .note { font-size: 12px; color: #6b7280; margin: 6px 0 0; line-height: 1.5; }
+  .warn { color: #92400e; }
+  ul.list { list-style: none; margin: 6px 0; padding: 0; font-size: 13px; }
+  ul.list li { padding: 6px 8px; border: 1px solid #e5e7eb; border-radius: 6px; margin: 4px 0; cursor: pointer; display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+  ul.list li.selected { border-color: #2563eb; background: #eff6ff; }
+  ul.list li .meta { font-size: 11px; color: #6b7280; }
+  ul.list li button { padding: 2px 8px; font-size: 12px; flex: none; }
+  .badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: #eef2ff; color: #3730a3; flex: none; }
+  .badge.dirty { background: #fef3c7; color: #92400e; }
+  footer { padding: 6px 16px; font-size: 12.5px; color: #374151; border-top: 1px solid #e5e7eb; min-height: 30px; }
+  footer.error { color: #b91c1c; background: #fef2f2; }
+  .vertex-marker { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #dc2626; cursor: grab; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  @media (max-width: 900px) {
+    main { flex-direction: column; overflow-y: auto; }
+    #map { flex: none; height: 42vh; height: 42dvh; order: -1; }
+    aside.left, aside.right { width: auto; flex: none; overflow: visible; border: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>AtlasForge 编辑器</h1>
+  <span class="sub">第 1 期 · 图层绘制 / 要素落库 / 快照发布回滚 / 聚合 / 资产登记（WGS84）</span>
+  <a href="/" data-testid="demo-link">← 演示首页</a>
+</header>
+<div id="banner" role="alert"></div>
+<main>
+  <aside class="left">
+    <section>
+      <h2>访问密钥</h2>
+      <div class="row">
+        <input type="password" id="access-key" data-testid="access-key-input" placeholder="access_key（写操作需 layer:write 等 scope）" autocomplete="off">
+      </div>
+      <div class="row">
+        <button id="btn-save-key" data-testid="save-key-btn" type="button" class="primary">保存密钥</button>
+        <button id="btn-clear-key" data-testid="clear-key-btn" type="button">清除</button>
+      </div>
+      <p class="note warn">写 key 保存在本机浏览器 localStorage，请勿分享、勿在公共设备保存。无 key 或 scope 不足时接口返回 401/403 并在此明示。</p>
+    </section>
+    <section>
+      <h2>图层</h2>
+      <div class="row"><button id="btn-refresh-layers" data-testid="refresh-layers-btn" type="button">刷新图层列表</button></div>
+      <ul class="list" id="layer-list" data-testid="layer-list"></ul>
+      <label class="fld">新图层名称
+        <input type="text" id="layer-name" data-testid="layer-name-input" placeholder="如：园区POI">
+      </label>
+      <div class="row">
+        <select id="layer-geometry" data-testid="layer-geometry-select" aria-label="几何类型">
+          <option value="point">点</option>
+          <option value="line">线</option>
+          <option value="polygon">面</option>
+          <option value="mixed">混合</option>
+        </select>
+        <input type="color" id="layer-color" data-testid="layer-color-input" value="#2563eb" aria-label="图层颜色">
+        <button id="btn-create-layer" data-testid="create-layer-btn" type="button" class="primary">新建图层</button>
+      </div>
+      <label class="fld">描述（可选）
+        <input type="text" id="layer-desc" data-testid="layer-desc-input" placeholder="">
+      </label>
+    </section>
+    <section>
+      <h2>场景模板（一键建图层骨架）</h2>
+      <div class="row">
+        <button id="btn-template-park" data-testid="template-park-btn" type="button">园区模板</button>
+        <button id="btn-template-scenic" data-testid="template-scenic-btn" type="button">景区模板</button>
+      </div>
+      <p class="note">各建 POI（点）/ 导览路径（线）/ 围栏（面）三图层，含 name 等 schema 字段；要素仍需绘制保存，不造示例数据。</p>
+    </section>
+    <section>
+      <h2>图标 / glTF 资产</h2>
+      <div class="row">
+        <select id="asset-type" data-testid="asset-type-select" aria-label="资产类型">
+          <option value="icon">图标 icon</option>
+          <option value="gltf">模型 glTF</option>
+        </select>
+        <input type="text" id="asset-group" data-testid="asset-group-input" placeholder="分组（metadata.group）">
+      </div>
+      <label class="fld">资产名称（可选）
+        <input type="text" id="asset-name" data-testid="asset-name-input" placeholder="">
+      </label>
+      <div class="row">
+        <input type="file" id="asset-file" data-testid="asset-file-input">
+      </div>
+      <div class="row">
+        <button id="btn-upload-asset" data-testid="asset-upload-btn" type="button" class="primary">上传并登记</button>
+        <button id="btn-refresh-assets" data-testid="refresh-assets-btn" type="button">刷新资产</button>
+      </div>
+      <ul class="list" id="asset-list" data-testid="asset-list"></ul>
+      <div class="row">
+        <label>朝向° <input type="number" id="asset-heading" data-testid="asset-heading-input" value="0" style="width:70px"></label>
+        <label>缩放 <input type="number" id="asset-scale" data-testid="asset-scale-input" value="1" step="0.1" style="width:70px"></label>
+        <button id="btn-place-asset" data-testid="asset-place-btn" type="button">摆放到地图</button>
+      </div>
+      <p class="note">摆放生成点要素，资产引用与朝向/缩放存入要素 properties；glTF 真三维渲染为第 3 期，当前以标注点呈现。</p>
+    </section>
+  </aside>
+  <div id="map" aria-label="地图" data-testid="map"></div>
+  <aside class="right">
+    <section>
+      <h2>绘制（当前图层：<span id="current-layer-name" data-testid="current-layer-name">未选择</span>）</h2>
+      <div class="row">
+        <button id="btn-mode-select" data-testid="mode-select-btn" type="button" class="active">选择</button>
+        <button id="btn-draw-point" data-testid="draw-point-btn" type="button">画点</button>
+        <button id="btn-draw-line" data-testid="draw-line-btn" type="button">画线</button>
+        <button id="btn-draw-polygon" data-testid="draw-polygon-btn" type="button">画面</button>
+      </div>
+      <div class="row">
+        <button id="btn-draw-finish" data-testid="draw-finish-btn" type="button">完成绘制</button>
+        <button id="btn-draw-cancel" data-testid="draw-cancel-btn" type="button">取消</button>
+        <button id="btn-undo" data-testid="undo-btn" type="button">撤销</button>
+        <button id="btn-redo" data-testid="redo-btn" type="button">重做</button>
+      </div>
+      <p class="note">线/面：点击逐个落点，双击或「完成绘制」收尾。选中要素后拖动红色顶点改形（点要素可直接拖动）。撤销/重做为会话内操作栈。</p>
+    </section>
+    <section>
+      <h2>要素</h2>
+      <ul class="list" id="feature-list" data-testid="feature-list"></ul>
+      <div class="row">
+        <button id="btn-save-features" data-testid="save-features-btn" type="button" class="primary">保存到服务器</button>
+        <button id="btn-reload-features" data-testid="reload-features-btn" type="button">重新加载</button>
+        <button id="btn-delete-feature" data-testid="delete-feature-btn" type="button" class="danger">删除选中</button>
+      </div>
+      <p class="note">保存走真实 API：新建批量 POST、修改 PATCH（expectedVersion）、删除 DELETE；409 表示版本冲突，需重新加载后再改。</p>
+    </section>
+    <section>
+      <h2>属性</h2>
+      <div id="property-form" data-testid="property-form"></div>
+      <div class="row">
+        <button id="btn-save-properties" data-testid="save-properties-btn" type="button">应用属性</button>
+      </div>
+    </section>
+    <section>
+      <h2>快照发布 / 回滚</h2>
+      <div class="row">
+        <input type="text" id="publish-note" data-testid="publish-note-input" placeholder="发布备注（可选）">
+        <button id="btn-publish" data-testid="publish-btn" type="button" class="primary">发布快照</button>
+      </div>
+      <ul class="list" id="snapshot-list" data-testid="snapshot-list"></ul>
+      <p class="note">发布生成不可变快照；回滚把图层恢复到该版本（服务端执行）。预览以只读叠加层显示快照内容。</p>
+    </section>
+    <section>
+      <h2>后端聚合</h2>
+      <div class="row">
+        <select id="aggregate-method" data-testid="aggregate-method-select" aria-label="聚合方法">
+          <option value="grid">网格 grid</option>
+          <option value="dbscan">DBSCAN</option>
+        </select>
+        <label>格网m <input type="number" id="aggregate-cell" data-testid="aggregate-cell-input" value="200" style="width:80px"></label>
+      </div>
+      <div class="row">
+        <label>eps m <input type="number" id="aggregate-eps" data-testid="aggregate-eps-input" value="100" style="width:80px"></label>
+        <label>minPoints <input type="number" id="aggregate-min" data-testid="aggregate-min-input" value="3" style="width:70px"></label>
+        <button id="btn-aggregate" data-testid="aggregate-toggle-btn" type="button">显示聚合</button>
+      </div>
+      <div id="aggregate-result" data-testid="aggregate-result" class="note"></div>
+    </section>
+    <section>
+      <h2>导入 / 导出 GeoJSON</h2>
+      <div class="row">
+        <button id="btn-export" data-testid="export-btn" type="button">导出当前图层</button>
+        <input type="file" id="import-file" data-testid="import-file-input" accept=".json,.geojson,application/json">
+      </div>
+    </section>
+  </aside>
+</main>
+<footer id="status" data-testid="status-bar">就绪。填入 access_key 后刷新图层，或新建图层开始绘制。</footer>
+<script type="module" src="./dist/main.js"></script>
+</body>
+</html>

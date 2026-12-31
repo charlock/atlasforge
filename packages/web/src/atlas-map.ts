@@ -1,8 +1,11 @@
 /**
- * AtlasMap：MapLibre GL JS 封装（设计文档第 10/13 章，第 0 期）。
+ * AtlasMap：MapLibre GL JS 封装（设计文档第 10/13 章）。
  * 已实现：基础地图、Scene 对象渲染（标注/路径/区域）、点选查询、
- * 拖拽框选（追加/反选）、类型化事件 + 中间件、降级明示。
- * 第 1/2/3 期能力（图层快照、拓扑、轨迹/围栏、富资源、Cesium）
+ * 拖拽框选（追加/反选）、类型化事件 + 中间件、降级明示；
+ * 第 1 期：图层/快照真实拉取渲染（loadLayer/loadSnapshot/
+ * switchSnapshot）、显隐与样式更新、MapLibre 原生 cluster 展示聚合、
+ * 后端聚合结果展示（showAggregate/loadAggregate，口径明示仅展示）。
+ * 第 2/3 期能力（拓扑、轨迹/围栏、富资源、Cesium 真三维）
  * 只留方法桩，调用即抛 NotImplementedError 明示，不假装可用。
  *
  * 降级契约（设计第 10 章错误恢复）：
@@ -15,6 +18,7 @@
 import * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl";
 import {
+  AtlasClient,
   EventBus,
   NotImplementedError,
   assertScene,
@@ -28,6 +32,10 @@ import {
   type EventMiddleware,
   type LngLat,
   type MapErrorPayload,
+  type AggregateRequest,
+  type AggregateResult,
+  type AtlasFeatureCollection,
+  type LayerStyle,
   type Scene,
   type SceneObject,
   type SelectedFeature,
@@ -38,6 +46,17 @@ import {
   sceneObjectsToGeoJSON,
 } from "./geojson.js";
 import { absolutizeStyleUrls } from "./style-url.js";
+import {
+  aggregateRenderLayerIds,
+  aggregateSourceId,
+  aggregateToGeoJSON,
+  featuresToGeoJSON,
+  layerRenderLayerIds,
+  layerSourceId,
+  normalizeLayerStyle,
+  type LayerRenderLayerIds,
+  type NormalizedLayerStyle,
+} from "./layer.js";
 
 export interface AtlasMapOptions {
   container: string | HTMLElement;
@@ -55,6 +74,8 @@ export interface AtlasMapOptions {
    * 同源 worker 文件地址，否则引擎按 import.meta.url 相对推导可能 404。
    */
   workerUrl?: string;
+  /** 数据客户端（图层/快照/聚合拉取）；缺省按 accessKey/apiBase 自建。 */
+  client?: AtlasClient;
   /** 错误/降级回调（横幅明示由业务方呈现）；同时发 map:error 事件。 */
   onError?: (error: MapErrorPayload) => void;
   attribution?: string;
@@ -74,6 +95,49 @@ export interface AddObjectsResult {
 
 export interface BoxSelectOptions {
   mode?: "replace" | "append" | "invert";
+}
+
+export interface LoadLayerOptions {
+  /** 点要素展示聚合（MapLibre 原生 cluster，仅展示口径）；默认关。 */
+  cluster?: boolean;
+  /** 覆盖图层自带样式（不落库）。 */
+  style?: LayerStyle;
+  visible?: boolean;
+  /** 要素分页拉取上限（默认 10000），超出明示 truncated。 */
+  maxFeatures?: number;
+  pageSize?: number;
+}
+
+export interface LoadLayerResult {
+  layerId: string;
+  source: "layer" | "snapshot";
+  snapshotId?: string;
+  snapshotVersion?: number | string;
+  featureCount: number;
+  truncated: boolean;
+  skippedNoGeometry: number;
+}
+
+export interface LoadedLayerInfo {
+  layerId: string;
+  source: "layer" | "snapshot";
+  snapshotId?: string;
+  snapshotVersion?: number | string;
+  featureCount: number;
+  visible: boolean;
+  cluster: boolean;
+}
+
+interface LoadedLayerState extends LoadedLayerInfo {
+  style: NormalizedLayerStyle;
+  data: AtlasFeatureCollection;
+  featureIds: Set<string>;
+}
+
+interface AggregateState {
+  layerId: string;
+  data: AtlasFeatureCollection;
+  result: AggregateResult;
 }
 
 const EMPTY_STYLE: StyleSpecification = {
@@ -101,12 +165,21 @@ export class AtlasMap {
   private boxSelectMode: BoxSelectOptions["mode"] | null = null;
   private boxEl: HTMLDivElement | null = null;
   private boxStart: { x: number; y: number } | null = null;
+  private client: AtlasClient;
+  private loadedLayers = new Map<string, LoadedLayerState>();
+  private aggregates = new Map<string, AggregateState>();
+  private boundHoverLayers = new Set<string>();
   private readyPromise: Promise<DegradationState>;
   private resolveReady!: (state: DegradationState) => void;
   private destroyed = false;
 
   constructor(options: AtlasMapOptions) {
     this.options = options;
+    this.client = options.client ?? new AtlasClient({
+      baseUrl: options.apiBase ?? "",
+      accessKey: options.accessKey,
+      accessKeyHeader: options.accessKeyHeader,
+    });
     this.bus = new EventBus({
       onHandlerError: (type, error) => {
         this.reportError({
@@ -166,6 +239,7 @@ export class AtlasMap {
       if (this.degradation.worker === "unknown") this.degradation.worker = "ok";
       this.styleReady = true;
       this.renderObjects();
+      this.renderAllLayers();
       void this.bus.emit("map:load", {
         degraded: this.degradation.basemap !== "ok",
       });
@@ -173,13 +247,25 @@ export class AtlasMap {
     });
     // 样式重载（降级切空样式）后重挂对象层
     this.map.on("styledata", () => {
-      if (this.styleReady && !this.map.getSource(SCENE_SOURCE_ID)) {
-        this.renderObjects();
+      if (!this.styleReady) return;
+      if (!this.map.getSource(SCENE_SOURCE_ID)) this.renderObjects();
+      // 降级切空样式后图层源丢失：按已加载状态重挂
+      for (const state of this.loadedLayers.values()) {
+        if (!this.map.getSource(layerSourceId(state.layerId))) {
+          this.renderLoadedLayer(state);
+        }
+      }
+      for (const agg of this.aggregates.values()) {
+        if (!this.map.getSource(aggregateSourceId(agg.layerId))) {
+          this.renderAggregate(agg);
+        }
       }
     });
     this.map.on("error", (event) => this.handleMapError(event));
     this.map.on("click", (event) => {
       if (this.boxSelectMode) return; // 框选模式下点击不触发点选
+      // 命中展示聚合簇：放大展开，不冒充要素点选
+      if (this.tryExpandCluster([event.point.x, event.point.y])) return;
       const features = this.queryAtPoint(
         [event.lngLat.lng, event.lngLat.lat],
         [event.point.x, event.point.y],
@@ -249,7 +335,7 @@ export class AtlasMap {
       if (obj.type === "model") {
         skipped.push({
           id: obj.id,
-          reason: "glTF 模型渲染为第 1/3 期能力，第 0 期明示不渲染",
+          reason: "glTF 真三维渲染为第 3 期能力，当前明示不渲染（摆放参数可存要素 properties）",
         });
         continue;
       }
@@ -303,7 +389,7 @@ export class AtlasMap {
    */
   queryAtPoint(lngLat: LngLat, point?: [number, number]): SelectedFeature[] {
     const features: SelectedFeature[] = [];
-    const layers = SCENE_LAYER_IDS.filter((id) => this.map.getLayer(id));
+    const layers = this.queryableLayerIds();
     if (layers.length > 0 && this.styleReady) {
       const px = point ?? (() => {
         const p = this.map.project(lngLat as [number, number]);
@@ -325,7 +411,7 @@ export class AtlasMap {
    */
   queryInBBox(bbox: BBox): SelectedFeature[] {
     const features: SelectedFeature[] = [];
-    const layers = SCENE_LAYER_IDS.filter((id) => this.map.getLayer(id));
+    const layers = this.queryableLayerIds();
     if (layers.length > 0 && this.styleReady) {
       const sw = this.map.project([bbox[0], bbox[1]]);
       const ne = this.map.project([bbox[2], bbox[3]]);
@@ -374,7 +460,9 @@ export class AtlasMap {
   }
 
   select(ids: readonly string[]): void {
-    this.selectedIds = new Set(ids.filter((id) => this.objects.has(id)));
+    this.selectedIds = new Set(ids.filter((id) =>
+      this.objects.has(id) ||
+      [...this.loadedLayers.values()].some((l) => l.featureIds.has(id))));
     this.refreshSelectionStyles();
     void this.bus.emit("selection:change", { selectedIds: this.getSelection() });
   }
@@ -383,17 +471,232 @@ export class AtlasMap {
     if (this.destroyed) return;
     this.destroyed = true;
     this.clearBoxEl();
+    this.loadedLayers.clear();
+    this.aggregates.clear();
     for (const marker of this.markers.values()) marker.remove();
     this.markers.clear();
     this.bus.clear();
     this.map.remove();
   }
 
-  // ---------- 后续分期方法桩（明示未实现） ----------
-  /** 第 1 期：图层快照加载（数据服务发布后消费不可变快照）。 */
-  addLayerSnapshot(_snapshot: string): never {
-    throw new NotImplementedError("图层快照加载", "第 1 期");
+  // ---------- 第 1 期：图层 / 快照 / 聚合 ----------
+  /** 数据客户端（业务也可直接用它调图层/要素/资产接口）。 */
+  getClient(): AtlasClient {
+    return this.client;
   }
+
+  /** 更新 access_key：重建数据客户端并同步瓦片请求头注入。 */
+  setAccessKey(accessKey?: string): void {
+    this.options.accessKey = accessKey;
+    this.client = new AtlasClient({
+      baseUrl: this.options.apiBase ?? "",
+      accessKey,
+      accessKeyHeader: this.options.accessKeyHeader,
+    });
+  }
+
+  /**
+   * 加载图层草稿态：拉图层元数据（样式）+ 要素分页，真实渲染点/线/面。
+   * 无 key 401 / scope 不足 403 以 AtlasApiError 抛出，不假装空图层。
+   */
+  async loadLayer(
+    layerId: string, options: LoadLayerOptions = {},
+  ): Promise<LoadLayerResult> {
+    const layer = await this.client.getLayer(layerId);
+    const pageSize = options.pageSize ?? 1000;
+    const maxFeatures = options.maxFeatures ?? 10000;
+    const features = [];
+    let truncated = false;
+    for (let offset = 0; offset < maxFeatures; offset += pageSize) {
+      const page = await this.client.listFeatures(layerId, {
+        limit: Math.min(pageSize, maxFeatures - offset), offset,
+      });
+      features.push(...page.features);
+      const total = page.meta?.total;
+      if (page.features.length < Math.min(pageSize, maxFeatures - offset)) break;
+      if (total !== undefined && features.length >= total) break;
+      if (offset + pageSize >= maxFeatures) truncated = true;
+    }
+    const { collection, skippedNoGeometry } = featuresToGeoJSON(features, {
+      layerId,
+    });
+    const state: LoadedLayerState = {
+      layerId, source: "layer",
+      featureCount: collection.features.length,
+      visible: options.visible ?? true,
+      cluster: options.cluster ?? false,
+      style: normalizeLayerStyle(options.style ?? layer.style),
+      data: collection,
+      featureIds: new Set(collection.features.map((f) => String(f.id))),
+    };
+    this.loadedLayers.set(layerId, state);
+    if (this.styleReady) this.renderLoadedLayer(state);
+    const result: LoadLayerResult = {
+      layerId, source: "layer", featureCount: state.featureCount,
+      truncated, skippedNoGeometry,
+    };
+    void this.bus.emit("layer:load", { ...result });
+    return result;
+  }
+
+  /**
+   * 加载不可变快照内容渲染（消费端口径：只读快照，不引用草稿态）。
+   * 图层键为快照所属 layerId，同图层草稿态渲染会被替换。
+   */
+  async loadSnapshot(
+    snapshotId: string, options: LoadLayerOptions = {},
+  ): Promise<LoadLayerResult> {
+    const detail = await this.client.getSnapshot(snapshotId);
+    const layerId = detail.meta.layerId;
+    const { collection, skippedNoGeometry } = featuresToGeoJSON(
+      detail.content?.features ?? [], {
+        layerId, snapshotId, snapshotVersion: detail.meta.version,
+      });
+    const state: LoadedLayerState = {
+      layerId, source: "snapshot", snapshotId,
+      snapshotVersion: detail.meta.version,
+      featureCount: collection.features.length,
+      visible: options.visible ?? true,
+      cluster: options.cluster ?? false,
+      style: normalizeLayerStyle(options.style ?? detail.style),
+      data: collection,
+      featureIds: new Set(collection.features.map((f) => String(f.id))),
+    };
+    this.loadedLayers.set(layerId, state);
+    if (this.styleReady) this.renderLoadedLayer(state);
+    const result: LoadLayerResult = {
+      layerId, source: "snapshot", snapshotId,
+      snapshotVersion: detail.meta.version,
+      featureCount: state.featureCount, truncated: false, skippedNoGeometry,
+    };
+    void this.bus.emit("snapshot:change", {
+      layerId, snapshotId, version: detail.meta.version,
+    });
+    void this.bus.emit("layer:load", { ...result });
+    return result;
+  }
+
+  /** 第 0 期桩名保留：等价 loadSnapshot（真实实现，非桩）。 */
+  addLayerSnapshot(
+    snapshotId: string, options: LoadLayerOptions = {},
+  ): Promise<LoadLayerResult> {
+    return this.loadSnapshot(snapshotId, options);
+  }
+
+  /** 切换某图层当前渲染的快照版本（按 snapshotId 拉取替换）。 */
+  async switchSnapshot(
+    layerId: string, snapshotId: string, options: LoadLayerOptions = {},
+  ): Promise<LoadLayerResult> {
+    const previous = this.loadedLayers.get(layerId);
+    const result = await this.loadSnapshot(snapshotId, {
+      cluster: previous?.cluster, visible: previous?.visible, ...options,
+    });
+    if (result.layerId !== layerId) {
+      throw new Error(
+        `快照 ${snapshotId} 属于图层 ${result.layerId}，与目标图层 ${layerId} 不一致，已按快照所属图层渲染`);
+    }
+    return result;
+  }
+
+  removeLayer(layerId: string): void {
+    this.loadedLayers.delete(layerId);
+    this.clearAggregate(layerId);
+    if (this.styleReady) {
+      const ids = layerRenderLayerIds(layerId);
+      for (const id of Object.values(ids)) {
+        if (this.map.getLayer(id)) this.map.removeLayer(id);
+      }
+      const sourceId = layerSourceId(layerId);
+      if (this.map.getSource(sourceId)) this.map.removeSource(sourceId);
+    }
+    void this.bus.emit("layer:remove", { layerId });
+  }
+
+  setLayerVisibility(layerId: string, visible: boolean): void {
+    const state = this.loadedLayers.get(layerId);
+    if (state) state.visible = visible;
+    if (this.styleReady) {
+      for (const id of Object.values(layerRenderLayerIds(layerId))) {
+        if (this.map.getLayer(id)) {
+          this.map.setLayoutProperty(id, "visibility",
+            visible ? "visible" : "none");
+        }
+      }
+    }
+    void this.bus.emit("layer:visibility", { layerId, visible });
+  }
+
+  /** 更新已加载图层样式（本地渲染，不落库；落库走 client.updateLayer）。 */
+  updateLayerStyle(layerId: string, style: LayerStyle): void {
+    const state = this.loadedLayers.get(layerId);
+    if (!state) throw new Error(`图层未加载，无法更新样式：${layerId}`);
+    state.style = normalizeLayerStyle({ ...state.style, ...style });
+    if (this.styleReady) this.applyLayerPaint(state);
+  }
+
+  /** 开关点要素展示聚合（重建源；仅展示，不改变要素数据口径）。 */
+  setLayerCluster(layerId: string, cluster: boolean): void {
+    const state = this.loadedLayers.get(layerId);
+    if (!state) throw new Error(`图层未加载，无法切换聚合：${layerId}`);
+    if (state.cluster === cluster) return;
+    state.cluster = cluster;
+    if (this.styleReady) {
+      const ids = layerRenderLayerIds(layerId);
+      for (const id of Object.values(ids)) {
+        if (this.map.getLayer(id)) this.map.removeLayer(id);
+      }
+      const sourceId = layerSourceId(layerId);
+      if (this.map.getSource(sourceId)) this.map.removeSource(sourceId);
+      this.renderLoadedLayer(state);
+    }
+  }
+
+  getLoadedLayers(): LoadedLayerInfo[] {
+    return [...this.loadedLayers.values()].map(({
+      layerId, source, snapshotId, snapshotVersion, featureCount, visible, cluster,
+    }) => ({ layerId, source, snapshotId, snapshotVersion, featureCount, visible, cluster }));
+  }
+
+  /**
+   * 展示后端聚合结果（grid/dbscan）：圆半径随 count 缩放。
+   * 口径明示：仅展示后端返回的聚类，不做前端拓扑判定。
+   */
+  showAggregate(layerId: string, result: AggregateResult): { clusterCount: number; skipped: number } {
+    const { collection, skipped } = aggregateToGeoJSON(result, layerId);
+    const state: AggregateState = { layerId, data: collection, result };
+    this.aggregates.set(layerId, state);
+    if (this.styleReady) this.renderAggregate(state);
+    void this.bus.emit("aggregate:load", {
+      layerId, method: String(result.method),
+      totalFeatures: result.totalFeatures,
+      clusterCount: collection.features.length, note: result.note,
+    });
+    return { clusterCount: collection.features.length, skipped };
+  }
+
+  /** 调后端 /aggregate 并展示结果。 */
+  async loadAggregate(
+    request: AggregateRequest,
+  ): Promise<AggregateResult> {
+    const result = await this.client.aggregate(request);
+    this.showAggregate(request.layerId, result);
+    return result;
+  }
+
+  clearAggregate(layerId?: string): void {
+    const targets = layerId ? [layerId] : [...this.aggregates.keys()];
+    for (const id of targets) {
+      this.aggregates.delete(id);
+      if (this.styleReady) {
+        const { circle } = aggregateRenderLayerIds(id);
+        if (this.map.getLayer(circle)) this.map.removeLayer(circle);
+        const sourceId = aggregateSourceId(id);
+        if (this.map.getSource(sourceId)) this.map.removeSource(sourceId);
+      }
+    }
+  }
+
+  // ---------- 后续分期方法桩（明示未实现） ----------
   /** 第 2 期：拓扑判定（后端 PostGIS 唯一口径）。 */
   queryTopologyContains(_lngLat: LngLat, _layerId: string): never {
     throw new NotImplementedError("拓扑包含判定", "第 2 期");
@@ -427,7 +730,190 @@ export class AtlasMap {
     throw new NotImplementedError("Cesium 真三维插件", "第 3 期");
   }
 
-  // ---------- 内部实现 ----------
+  // ---------- 内部实现：图层渲染 ----------
+  private queryableLayerIds(): string[] {
+    const ids: string[] = [...SCENE_LAYER_IDS];
+    for (const state of this.loadedLayers.values()) {
+      if (!state.visible) continue;
+      const renderIds = layerRenderLayerIds(state.layerId);
+      ids.push(renderIds.fill, renderIds.line, renderIds.circle);
+    }
+    for (const agg of this.aggregates.values()) {
+      ids.push(aggregateRenderLayerIds(agg.layerId).circle);
+    }
+    return ids.filter((id) => this.map.getLayer(id));
+  }
+
+  private renderAllLayers(): void {
+    for (const state of this.loadedLayers.values()) this.renderLoadedLayer(state);
+    for (const agg of this.aggregates.values()) this.renderAggregate(agg);
+  }
+
+  private renderLoadedLayer(state: LoadedLayerState): void {
+    if (this.destroyed) return;
+    const sourceId = layerSourceId(state.layerId);
+    const ids: LayerRenderLayerIds = layerRenderLayerIds(state.layerId);
+    const existing = this.map.getSource(sourceId) as
+      | maplibregl.GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(state.data as never);
+      this.applyLayerPaint(state);
+      this.setLayerVisibility(state.layerId, state.visible);
+      return;
+    }
+    this.map.addSource(sourceId, {
+      type: "geojson",
+      data: state.data as never,
+      promoteId: "__atlasFeatureId",
+      ...(state.cluster
+        ? { cluster: true, clusterRadius: 50, clusterMaxZoom: 16 }
+        : {}),
+    } as never);
+    const visibility = state.visible ? "visible" : "none";
+    this.map.addLayer({
+      id: ids.fill, type: "fill", source: sourceId,
+      layout: { visibility },
+      filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+      paint: {},
+    } as never);
+    this.map.addLayer({
+      id: ids.line, type: "line", source: sourceId,
+      layout: { visibility, "line-cap": "round", "line-join": "round" },
+      filter: ["in", ["geometry-type"],
+        ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]],
+      paint: {},
+    } as never);
+    if (state.cluster) {
+      // 展示聚合簇：圆半径随 point_count 分档；计数文字需 glyphs，
+      // 样例底图无字体时不加文字层，避免指向不存在的字体。
+      this.map.addLayer({
+        id: ids.cluster, type: "circle", source: sourceId,
+        layout: { visibility },
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-color": state.style.color,
+          "circle-opacity": 0.75,
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+          "circle-radius": ["step", ["get", "point_count"],
+            14, 10, 18, 50, 24, 200, 30],
+        },
+      } as never);
+    }
+    this.map.addLayer({
+      id: ids.circle, type: "circle", source: sourceId,
+      layout: { visibility },
+      filter: state.cluster
+        ? ["all",
+            ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+            ["!", ["has", "point_count"]]]
+        : ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+      paint: {},
+    } as never);
+    this.applyLayerPaint(state);
+    for (const id of [ids.fill, ids.line, ids.circle, ids.cluster]) {
+      this.bindHoverCursor(id);
+    }
+    this.refreshSelectionStyles();
+  }
+
+  private applyLayerPaint(state: LoadedLayerState): void {
+    const ids = layerRenderLayerIds(state.layerId);
+    const st = state.style;
+    const selected = ["boolean", ["feature-state", "selected"], false];
+    if (this.map.getLayer(ids.fill)) {
+      this.map.setPaintProperty(ids.fill, "fill-color", st.fillColor);
+      this.map.setPaintProperty(ids.fill, "fill-opacity",
+        ["case", selected, Math.min(1, st.fillOpacity + 0.3), st.fillOpacity] as never);
+    }
+    if (this.map.getLayer(ids.line)) {
+      this.map.setPaintProperty(ids.line, "line-color",
+        ["case", selected, "#dc2626", st.color] as never);
+      this.map.setPaintProperty(ids.line, "line-width",
+        ["case", selected, st.width + 2, st.width] as never);
+      this.map.setPaintProperty(ids.line, "line-opacity", st.opacity);
+    }
+    if (this.map.getLayer(ids.circle)) {
+      this.map.setPaintProperty(ids.circle, "circle-color",
+        ["case", selected, "#dc2626", st.color] as never);
+      this.map.setPaintProperty(ids.circle, "circle-radius",
+        ["case", selected, st.radius + 3, st.radius] as never);
+      this.map.setPaintProperty(ids.circle, "circle-opacity", st.opacity);
+      this.map.setPaintProperty(ids.circle, "circle-stroke-color", "#ffffff");
+      this.map.setPaintProperty(ids.circle, "circle-stroke-width", 1.5);
+    }
+    if (this.map.getLayer(ids.cluster)) {
+      this.map.setPaintProperty(ids.cluster, "circle-color", st.color);
+    }
+  }
+
+  private renderAggregate(state: AggregateState): void {
+    if (this.destroyed) return;
+    const sourceId = aggregateSourceId(state.layerId);
+    const { circle } = aggregateRenderLayerIds(state.layerId);
+    const existing = this.map.getSource(sourceId) as
+      | maplibregl.GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(state.data as never);
+      return;
+    }
+    this.map.addSource(sourceId, {
+      type: "geojson", data: state.data as never,
+      promoteId: "__atlasFeatureId",
+    });
+    this.map.addLayer({
+      id: circle, type: "circle", source: sourceId,
+      paint: {
+        "circle-color": "#7c3aed",
+        "circle-opacity": 0.55,
+        "circle-stroke-color": "#4c1d95",
+        "circle-stroke-width": 1.5,
+        // 半径随聚类 count 缩放（展示口径）
+        "circle-radius": ["interpolate", ["linear"], ["get", "count"],
+          1, 10, 10, 16, 50, 24, 200, 34],
+      },
+    } as never);
+    this.bindHoverCursor(circle);
+  }
+
+  private bindHoverCursor(layerId: string): void {
+    if (this.boundHoverLayers.has(layerId)) return;
+    this.boundHoverLayers.add(layerId);
+    this.map.on("mouseenter", layerId, () => {
+      this.map.getCanvas().style.cursor = "pointer";
+    });
+    this.map.on("mouseleave", layerId, () => {
+      this.map.getCanvas().style.cursor = this.boxSelectMode ? "crosshair" : "";
+    });
+  }
+
+  /** 点击展示聚合簇时放大展开；命中返回 true（不再发要素点选）。 */
+  private tryExpandCluster(point: [number, number]): boolean {
+    if (!this.styleReady) return false;
+    for (const state of this.loadedLayers.values()) {
+      if (!state.cluster || !state.visible) continue;
+      const { cluster } = layerRenderLayerIds(state.layerId);
+      if (!this.map.getLayer(cluster)) continue;
+      const hits = this.map.queryRenderedFeatures(point as never, {
+        layers: [cluster],
+      });
+      const clusterId = hits[0]?.properties?.cluster_id;
+      if (clusterId === undefined) continue;
+      const source = this.map.getSource(layerSourceId(state.layerId)) as
+        | maplibregl.GeoJSONSource | undefined;
+      const geometry = hits[0].geometry;
+      const center = geometry.type === "Point"
+        ? geometry.coordinates as [number, number] : undefined;
+      source?.getClusterExpansionZoom(Number(clusterId))
+        .then((zoom) => {
+          this.map.easeTo({ center, zoom: Math.min(zoom, 18) });
+        })
+        .catch(() => { /* 展开失败保持原视图，不假报 */ });
+      return true;
+    }
+    return false;
+  }
+
   private transformRequest(url: string): { url: string; headers?: Record<string, string> } {
     const { accessKey, apiBase } = this.options;
     if (!accessKey) return { url };
@@ -606,6 +1092,20 @@ export class AtlasMap {
       marker.getElement().classList.toggle(
         "atlas-marker-selected", this.selectedIds.has(id));
     }
+    if (this.styleReady) {
+      for (const state of this.loadedLayers.values()) {
+        const sourceId = layerSourceId(state.layerId);
+        if (!this.map.getSource(sourceId)) continue;
+        for (const featureId of state.featureIds) {
+          try {
+            this.map.setFeatureState(
+              { source: sourceId, id: featureId },
+              { selected: this.selectedIds.has(featureId) },
+            );
+          } catch { /* 源重建瞬间忽略，下次 render 刷新 */ }
+        }
+      }
+    }
   }
 
   private objectToFeature(obj: SceneObject): SelectedFeature {
@@ -629,13 +1129,24 @@ export class AtlasMap {
     const id = String(props.__atlasId ?? feature.id ?? "");
     const obj = this.objects.get(id);
     if (obj) return { ...this.objectToFeature(obj), lngLat: lngLat ?? this.objectToFeature(obj).lngLat };
-    const { __atlasId, __atlasType, __atlasLabel, ...rest } = props;
+    const {
+      __atlasId, __atlasType, __atlasLabel, __atlasLayerId,
+      __atlasFeatureId, __atlasSnapshotId, __atlasSnapshotVersion,
+      __atlasAggregate, ...rest
+    } = props;
     void __atlasId;
+    const isLayerFeature = typeof __atlasLayerId === "string";
     return {
-      id,
-      type: String(__atlasType ?? "feature"),
+      id: isLayerFeature ? String(__atlasFeatureId ?? id) : id,
+      type: __atlasAggregate
+        ? "aggregate"
+        : String(__atlasType ?? feature.geometry?.type ?? "feature"),
       label: typeof __atlasLabel === "string" && __atlasLabel ? __atlasLabel : undefined,
-      layerId: feature.layer?.id,
+      layerId: isLayerFeature ? String(__atlasLayerId) : feature.layer?.id,
+      snapshotId: typeof __atlasSnapshotId === "string" ? __atlasSnapshotId : undefined,
+      snapshotVersion: (typeof __atlasSnapshotVersion === "number" ||
+        typeof __atlasSnapshotVersion === "string")
+        ? __atlasSnapshotVersion : undefined,
       geometryType: feature.geometry?.type,
       lngLat,
       properties: rest,
@@ -732,8 +1243,9 @@ export class AtlasMap {
 function dedupeFeatures(features: SelectedFeature[]): SelectedFeature[] {
   const seen = new Set<string>();
   return features.filter((f) => {
-    if (!f.id || seen.has(f.id)) return false;
-    seen.add(f.id);
+    const key = `${f.layerId ?? ""}:${f.id}`;
+    if (!f.id || seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }

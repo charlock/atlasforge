@@ -49,7 +49,7 @@ export function loadConfig(env = process.env) {
   return {
     host: env.HOST || '0.0.0.0',
     port: intEnv(env, 'PORT', 3000),
-    version: env.ATLASFORGE_VERSION || '0.1.0-phase0',
+    version: env.ATLASFORGE_VERSION || '0.2.0-phase1',
     databaseUrl: env.DATABASE_URL || null,
     autoMigrate: boolEnv(env, 'AUTO_MIGRATE', true),
     bootstrapKey: env.ATLASFORGE_BOOTSTRAP_KEY || null,
@@ -59,7 +59,9 @@ export function loadConfig(env = process.env) {
       : null, // null -> all known scopes (see auth.mjs)
     bootstrapDailyQuota: intEnv(env, 'ATLASFORGE_BOOTSTRAP_DAILY_QUOTA', 100000),
     corsOrigins: (env.CORS_ORIGINS || '*').split(',').map((s) => s.trim()).filter(Boolean),
-    bodyLimitBytes: intEnv(env, 'BODY_LIMIT_BYTES', 1024 * 1024),
+    // 16 MiB default: phase-1 GeoJSON import batches (up to 10000 features)
+    // do not fit the phase-0 1 MiB cap. Still bounded; 413 above this.
+    bodyLimitBytes: intEnv(env, 'BODY_LIMIT_BYTES', 16 * 1024 * 1024),
     perMinuteLimit: intEnv(env, 'PER_MINUTE_LIMIT', 600),
     martinPublicUrl: (env.MARTIN_PUBLIC_URL || 'http://localhost:3001').replace(/\/$/, ''),
     basemapManifestPath: firstExisting(manifestCandidates),

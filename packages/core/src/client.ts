@@ -6,6 +6,13 @@
  * - 错误类型化：AtlasApiError / AtlasTimeoutError / AtlasNetworkError，不吞错。
  */
 import type { Scene } from "./scene.js";
+import type {
+  AggregateRequest, AggregateResult, AssetRecord, AtlasFeature,
+  AtlasFeatureCollection, CreateAssetInput, CreateLayerInput, Layer,
+  LayerFeaturesResult, ListFeaturesQuery, PresignUploadInput,
+  PresignUploadResult, SnapshotDetail, SnapshotMeta, UpdateFeatureInput,
+  UpdateLayerInput,
+} from "./data.js";
 
 export class AtlasApiError extends Error {
   readonly status: number;
@@ -207,23 +214,287 @@ export class AtlasClient {
     return data as T;
   }
 
-  /** GET /api/v1/basemaps 底图清单（设计第 7 章） */
+  /**
+   * 解包统一响应信封 {data, meta?}。后端全部端点（含既有
+   * /basemaps、presign）都以 {data: ...} 返回；第 0 期 getBasemaps
+   * 未解包与实际响应不一致，本期统一解包，调用方拿到即业务数据。
+   * 无信封的响应（如 204 空体、直接 FC）原样返回，不臆造。
+   */
+  private unwrap<T>(payload: unknown): T {
+    if (payload && typeof payload === "object" && !Array.isArray(payload) &&
+        "data" in (payload as Record<string, unknown>)) {
+      return (payload as { data: T }).data;
+    }
+    return payload as T;
+  }
+
+  private async requestData<T>(
+    path: string, options: RequestOptions = {},
+  ): Promise<T> {
+    return this.unwrap<T>(await this.request<unknown>(path, options));
+  }
+
+  /** GET /api/v1/basemaps 底图清单（设计第 7 章；解包 {data}） */
   getBasemaps(): Promise<BasemapInfo[]> {
-    return this.request<BasemapInfo[]>("/api/v1/basemaps");
+    return this.requestData<BasemapInfo[]>("/api/v1/basemaps");
   }
 
-  /** GET /api/v1/scenes/{id} Scene 协议文档 */
-  getScene(id: string): Promise<Scene> {
-    return this.request<Scene>(`/api/v1/scenes/${encodeURIComponent(id)}`);
+  /**
+   * GET /api/v1/scenes/{id} Scene 协议文档。
+   * 后端返回 {id, version, document, ...} 记录形态，这里解出 document；
+   * 若后端直接返回文档本身亦兼容。
+   */
+  async getScene(id: string): Promise<Scene> {
+    const data = await this.requestData<unknown>(
+      `/api/v1/scenes/${encodeURIComponent(id)}`);
+    return unwrapSceneDocument(data);
   }
 
-  /** GET /api/v1/layers 自定义图层清单（第 1 期数据服务） */
-  getLayers(): Promise<unknown[]> {
-    return this.request<unknown[]>("/api/v1/layers");
+  /** PUT /api/v1/scenes/{id} 保存 Scene 文档（可带 expectedVersion 乐观锁）。 */
+  async putScene(
+    id: string, scene: Scene, expectedVersion?: number,
+  ): Promise<Scene> {
+    const data = await this.requestData<unknown>(
+      `/api/v1/scenes/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: expectedVersion === undefined
+          ? scene
+          : { document: scene, expectedVersion },
+      });
+    return unwrapSceneDocument(data);
   }
 
-  /** GET /api/v1/snapshots/{id} 快照元数据与内容（第 1 期） */
-  getSnapshot(id: string): Promise<unknown> {
-    return this.request<unknown>(`/api/v1/snapshots/${encodeURIComponent(id)}`);
+  // ---------- 图层（第 1 期） ----------
+  /** GET /api/v1/layers 图层清单 */
+  async listLayers(): Promise<Layer[]> {
+    const data = await this.requestData<unknown>("/api/v1/layers");
+    return normalizeList<Layer>(data);
   }
+
+  /** 兼容旧名（第 0 期桩签名 getLayers），同 listLayers。 */
+  getLayers(): Promise<Layer[]> {
+    return this.listLayers();
+  }
+
+  /** POST /api/v1/layers 新建图层 */
+  createLayer(input: CreateLayerInput): Promise<Layer> {
+    return this.requestData<Layer>("/api/v1/layers", {
+      method: "POST", body: input,
+    });
+  }
+
+  /** GET /api/v1/layers/:id */
+  getLayer(layerId: string): Promise<Layer> {
+    return this.requestData<Layer>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}`);
+  }
+
+  /** PATCH /api/v1/layers/:id（expectedVersion 乐观锁，冲突 409） */
+  updateLayer(layerId: string, input: UpdateLayerInput): Promise<Layer> {
+    return this.requestData<Layer>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}`,
+      { method: "PATCH", body: input });
+  }
+
+  /** DELETE /api/v1/layers/:id */
+  async deleteLayer(layerId: string): Promise<void> {
+    await this.requestData<unknown>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}`, { method: "DELETE" });
+  }
+
+  // ---------- 要素 ----------
+  /** GET /api/v1/layers/:id/features?bbox&limit&offset -> {data:FC, meta} */
+  async listFeatures(
+    layerId: string, query: ListFeaturesQuery = {},
+  ): Promise<LayerFeaturesResult> {
+    const params = new URLSearchParams();
+    if (query.bbox) params.set("bbox", query.bbox.join(","));
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const qs = params.toString();
+    const payload = await this.request<unknown>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/features${qs ? `?${qs}` : ""}`);
+    const collection = normalizeFeatureCollection(this.unwrap<unknown>(payload));
+    const meta = (payload && typeof payload === "object")
+      ? (payload as { meta?: LayerFeaturesResult["meta"] }).meta
+      : undefined;
+    return { collection, features: collection.features, meta };
+  }
+
+  /** POST /api/v1/layers/:id/features {features:[...]} 批量新建要素 */
+  async createFeatures(
+    layerId: string, features: AtlasFeature[],
+  ): Promise<AtlasFeature[]> {
+    const data = await this.requestData<unknown>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/features`,
+      { method: "POST", body: { features } });
+    return normalizeFeatureList(data);
+  }
+
+  /** PATCH /api/v1/layers/:id/features/:featureId（expectedVersion，冲突 409） */
+  updateFeature(
+    layerId: string, featureId: string, input: UpdateFeatureInput,
+  ): Promise<AtlasFeature> {
+    return this.requestData<AtlasFeature>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/features/${encodeURIComponent(featureId)}`,
+      { method: "PATCH", body: input });
+  }
+
+  /** DELETE /api/v1/layers/:id/features/:featureId（可带 expectedVersion） */
+  async deleteFeature(
+    layerId: string, featureId: string, expectedVersion?: number,
+  ): Promise<void> {
+    await this.requestData<unknown>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/features/${encodeURIComponent(featureId)}`,
+      {
+        method: "DELETE",
+        body: expectedVersion === undefined ? undefined : { expectedVersion },
+      });
+  }
+
+  /** POST /api/v1/layers/:id/import {geojson} 导入 GeoJSON */
+  importLayerGeoJSON(
+    layerId: string, geojson: AtlasFeatureCollection,
+  ): Promise<unknown> {
+    return this.requestData<unknown>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/import`,
+      { method: "POST", body: { geojson } });
+  }
+
+  /** GET /api/v1/layers/:id/export 导出 GeoJSON FeatureCollection */
+  async exportLayerGeoJSON(layerId: string): Promise<AtlasFeatureCollection> {
+    const data = await this.requestData<unknown>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/export`);
+    const inner = (data && typeof data === "object" &&
+      "geojson" in (data as Record<string, unknown>))
+      ? (data as { geojson: unknown }).geojson
+      : data;
+    return normalizeFeatureCollection(inner);
+  }
+
+  // ---------- 快照 ----------
+  /** POST /api/v1/layers/:id/publish {note?} 发布不可变快照 */
+  publishLayer(layerId: string, note?: string): Promise<SnapshotMeta> {
+    return this.requestData<SnapshotMeta>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/publish`,
+      { method: "POST", body: note === undefined ? {} : { note } });
+  }
+
+  /** GET /api/v1/layers/:id/snapshots 快照清单 */
+  async listSnapshots(layerId: string): Promise<SnapshotMeta[]> {
+    const data = await this.requestData<unknown>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/snapshots`);
+    return normalizeList<SnapshotMeta>(data);
+  }
+
+  /**
+   * GET /api/v1/snapshots/:id 快照详情。
+   * 契约形态 {meta,style,schema,content,aggregate} 与后端实际扁平形态
+   * {id,layerId,version,...,style,schema,content,aggregate} 都归一化为
+   * SnapshotDetail，调用方只认一种形状。
+   */
+  async getSnapshot(snapshotId: string): Promise<SnapshotDetail> {
+    const data = await this.requestData<Record<string, unknown>>(
+      `/api/v1/snapshots/${encodeURIComponent(snapshotId)}`);
+    if (data && typeof data === "object" &&
+        data.meta && typeof data.meta === "object") {
+      return data as unknown as SnapshotDetail;
+    }
+    const { style, schema, content, aggregate, ...meta } = data ?? {};
+    return {
+      meta: meta as unknown as SnapshotMeta,
+      style: style as SnapshotDetail["style"],
+      schema: schema as SnapshotDetail["schema"],
+      content: normalizeFeatureCollection(content),
+      aggregate: (aggregate ?? null) as SnapshotDetail["aggregate"],
+    };
+  }
+
+  /** POST /api/v1/layers/:id/rollback {version} 回滚到指定快照版本 */
+  rollbackLayer(layerId: string, version: number): Promise<unknown> {
+    return this.requestData<unknown>(
+      `/api/v1/layers/${encodeURIComponent(layerId)}/rollback`,
+      { method: "POST", body: { version } });
+  }
+
+  // ---------- 聚合 ----------
+  /** POST /api/v1/aggregate 后端聚合（grid / dbscan） */
+  aggregate(request: AggregateRequest): Promise<AggregateResult> {
+    return this.requestData<AggregateResult>("/api/v1/aggregate", {
+      method: "POST", body: request,
+    });
+  }
+
+  // ---------- 资产 ----------
+  /** GET /api/v1/assets 资产清单（icon/gltf，metadata.group 分组） */
+  async listAssets(): Promise<AssetRecord[]> {
+    const data = await this.requestData<unknown>("/api/v1/assets");
+    return normalizeList<AssetRecord>(data);
+  }
+
+  /** POST /api/v1/assets 登记资产（presign 上传完成后调用） */
+  createAsset(input: CreateAssetInput): Promise<AssetRecord> {
+    return this.requestData<AssetRecord>("/api/v1/assets", {
+      method: "POST", body: input,
+    });
+  }
+
+  /** POST /api/v1/assets/presign-upload 预签名直传（第 0 期已有） */
+  presignUpload(input: PresignUploadInput): Promise<PresignUploadResult> {
+    return this.requestData<PresignUploadResult>(
+      "/api/v1/assets/presign-upload", { method: "POST", body: input });
+  }
+}
+
+/** 列表响应容错：数组本身，或 {items|layers|snapshots|assets:[...]}。 */
+function normalizeList<T>(data: unknown): T[] {
+  if (Array.isArray(data)) return data as T[];
+  if (data && typeof data === "object") {
+    for (const key of ["items", "layers", "snapshots", "assets", "features"]) {
+      const value = (data as Record<string, unknown>)[key];
+      if (Array.isArray(value)) return value as T[];
+    }
+  }
+  return [];
+}
+
+function normalizeFeatureList(data: unknown): AtlasFeature[] {
+  if (Array.isArray(data)) return data as AtlasFeature[];
+  if (data && typeof data === "object") {
+    const record = data as Record<string, unknown>;
+    if (Array.isArray(record.features)) return record.features as AtlasFeature[];
+    // 后端批量建要素响应 {created:[ids], features: FeatureCollection}
+    if (record.features && typeof record.features === "object" &&
+        Array.isArray((record.features as Record<string, unknown>).features)) {
+      return (record.features as { features: AtlasFeature[] }).features;
+    }
+    if (record.type === "Feature") return [data as AtlasFeature];
+  }
+  return [];
+}
+
+function unwrapSceneDocument(data: unknown): Scene {
+  if (data && typeof data === "object" &&
+      "document" in (data as Record<string, unknown>) &&
+      (data as { document: unknown }).document &&
+      typeof (data as { document: unknown }).document === "object") {
+    return (data as { document: Scene }).document;
+  }
+  return data as Scene;
+}
+
+function normalizeFeatureCollection(data: unknown): AtlasFeatureCollection {
+  if (data && typeof data === "object") {
+    const record = data as Record<string, unknown>;
+    if (record.type === "FeatureCollection" && Array.isArray(record.features)) {
+      return data as AtlasFeatureCollection;
+    }
+    if (Array.isArray(record.features)) {
+      return { type: "FeatureCollection", features: record.features as AtlasFeature[] };
+    }
+    if (Array.isArray(data)) {
+      return { type: "FeatureCollection", features: data as AtlasFeature[] };
+    }
+  }
+  return { type: "FeatureCollection", features: [] };
 }

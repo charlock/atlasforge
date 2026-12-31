@@ -16,7 +16,9 @@ export interface SelectedFeature {
   /** 来源图层 id（Scene 对象层为 "atlas-scene-objects"） */
   layerId?: string;
   /** 来源快照版本（图层要素才有；第 1 期） */
-  snapshotVersion?: string;
+  snapshotVersion?: number | string;
+  /** 来源快照 id（经快照加载时） */
+  snapshotId?: string;
   geometryType?: string;
   lngLat?: LngLat;
   properties: Record<string, unknown>;
@@ -43,6 +45,32 @@ export interface MapErrorPayload {
   sourceId?: string;
 }
 
+export interface LayerLoadPayload {
+  layerId: string;
+  /** layer: 草稿态直读；snapshot: 不可变快照内容 */
+  source: "layer" | "snapshot";
+  snapshotId?: string;
+  snapshotVersion?: number | string;
+  featureCount: number;
+  /** 要素分页被上限截断时为 true（明示，不假装全量） */
+  truncated?: boolean;
+}
+
+export interface SnapshotChangePayload {
+  layerId?: string;
+  snapshotId: string;
+  version?: number | string;
+}
+
+export interface AggregateLoadPayload {
+  layerId: string;
+  method: string;
+  totalFeatures: number;
+  clusterCount: number;
+  /** 后端口径说明原样透传，业务方须明示 */
+  note?: string;
+}
+
 export interface AtlasEventMap {
   "map:load": { degraded: boolean };
   "map:error": MapErrorPayload;
@@ -50,6 +78,12 @@ export interface AtlasEventMap {
   "feature:click": FeatureClickPayload;
   "boxselect": BoxSelectPayload;
   "selection:change": { selectedIds: string[] };
+  // 第 1 期图层/快照/聚合事件
+  "layer:load": LayerLoadPayload;
+  "layer:visibility": { layerId: string; visible: boolean };
+  "layer:remove": { layerId: string };
+  "snapshot:change": SnapshotChangePayload;
+  "aggregate:load": AggregateLoadPayload;
   // 以下为第 2 期后端推送事件，先在协议层定名定型，运行时由实时通道喂入
   "geofence:enter": { geofenceId: string; trackId: string; lngLat: LngLat; at: string };
   "geofence:exit": { geofenceId: string; trackId: string; lngLat: LngLat; at: string };

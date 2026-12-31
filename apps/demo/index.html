@@ -40,7 +40,8 @@
 <body>
 <header>
   <h1>AtlasForge 演示</h1>
-  <span class="sub">第 0 期 · MapLibre 主引擎 · Scene JSON · 点选 / 框选 / 事件 hook（陆家嘴示例场景，WGS84）</span>
+  <span class="sub">MapLibre 主引擎 · Scene JSON · 点选 / 框选 / 事件 hook（陆家嘴示例场景，WGS84）</span>
+  <a href="/editor/" data-testid="editor-link" style="font-size:13px;color:#2563eb">图层编辑器 →</a>
 </header>
 <div id="banner" role="alert"></div>
 <main>
@@ -56,6 +57,26 @@
         <button id="btn-api" type="button">查底图清单(API)</button>
       </div>
       <p style="font-size:12px;color:#6b7280;margin:8px 0 0">点选标注/路径/区域，或开启框选后拖拽画框。access_key 可经 URL 参数 <code>?access_key=</code> 传入（只读低配额）。</p>
+    </section>
+    <section>
+      <h2>图层演示（第 1 期）</h2>
+      <div class="row">
+        <input type="password" id="layer-key" data-testid="layer-key-input" placeholder="access_key（只读即可加载）" autocomplete="off" style="flex:1;min-width:0;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px">
+      </div>
+      <div class="row">
+        <input type="text" id="layer-id" data-testid="layer-id-input" placeholder="图层 id" style="flex:1;min-width:0;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px">
+        <label class="chk"><input type="checkbox" id="chk-cluster" data-testid="cluster-checkbox"> 聚合展示</label>
+      </div>
+      <div class="row">
+        <button id="btn-load-layer" data-testid="load-layer-btn" type="button">加载图层</button>
+        <button id="btn-toggle-layer" data-testid="toggle-layer-btn" type="button">显/隐</button>
+        <button id="btn-aggregate" data-testid="aggregate-btn" type="button">后端聚合</button>
+      </div>
+      <div class="row">
+        <input type="text" id="snapshot-id" data-testid="snapshot-id-input" placeholder="快照 id" style="flex:1;min-width:0;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px">
+        <button id="btn-switch-snapshot" data-testid="switch-snapshot-btn" type="button">切换快照</button>
+      </div>
+      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">填 key 与图层 id 后真实拉取渲染点/线/面；聚合为展示口径。建图层/绘制/发布请用<a href="/editor/">编辑器</a>。</p>
     </section>
     <section>
       <h2>点选 / 框选结果</h2>

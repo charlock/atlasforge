@@ -36,6 +36,7 @@ services:
       - "127.0.0.1:${DEMO_PORT:-18087}:80"
     volumes: !override
       - ../apps/demo/dist:/usr/share/nginx/html:ro
+      - ../apps/editor/dist:/usr/share/nginx/editor-html:ro
       - ./nginx/demo.conf:/etc/nginx/conf.d/default.conf:ro
       - ../../data/basemap:/usr/share/nginx/basemap-data:ro
     networks:

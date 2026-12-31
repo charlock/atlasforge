@@ -4,3 +4,4 @@ export * from "./scene.js";
 export * from "./selection.js";
 export * from "./events.js";
 export * from "./client.js";
+export * from "./data.js";

@@ -1,16 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { KNOWN_SCOPES, generateKey, hashKey, hasScope, isKeyUsable, keyPrefix, parseBearer } from './auth.mjs';
 import { listBasemapPackages } from './basemap.mjs';
+import { HttpError } from './errors.mjs';
+import * as phase1 from './phase1.mjs';
 
-export class HttpError extends Error {
-  constructor(status, code, message, details = undefined, headers = undefined) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.details = details;
-    this.headers = headers;
-  }
-}
+export { HttpError };
 
 const ASSET_TYPES = ['imagery', 'dem', 'hillshade', '3d-tiles', 'gltf', 'icon', 'texture', 'pmtiles', 'other'];
 const BLOCKED_CONTENT_TYPES = new Set([
@@ -21,7 +15,7 @@ const BLOCKED_CONTENT_TYPES = new Set([
 function stub(phase, feature) {
   return async () => {
     throw new HttpError(501, 'NOT_IMPLEMENTED',
-      `${feature} is planned for phase ${phase} and is not implemented in phase 0.`,
+      `${feature} is planned for phase ${phase} and is not implemented yet.`,
       { phase, feature });
   };
 }
@@ -29,8 +23,10 @@ function stub(phase, feature) {
 /**
  * Route table = the complete mapped surface. Anything under /api that is
  * not listed here (path or method) is denied by default: 401 without a
- * valid key, 403 with one. Phase-1+ routes are listed with their scope so
+ * valid key, 403 with one. Phase-2 routes are listed with their scope so
  * they authenticate/authorize/audit identically, then answer 501.
+ * Snapshot update/delete routes are deliberately absent (immutability):
+ * they fall under the default-deny rule like any unmapped endpoint.
  */
 export const ROUTES = [
   { method: 'GET', pattern: '/api/v1/basemap/packages', scope: 'basemap:read', handler: basemapPackages },
@@ -43,25 +39,41 @@ export const ROUTES = [
   { method: 'GET', pattern: '/api/v1/admin/access-keys', scope: 'admin:keys', handler: listAccessKeys },
   { method: 'DELETE', pattern: '/api/v1/admin/access-keys/:id', scope: 'admin:keys', handler: revokeAccessKey },
   { method: 'GET', pattern: '/api/v1/admin/audit-logs', scope: 'admin:audit', handler: listAuditLogs },
-  // ---- Phase 1+ stubs (501, never fake data) ----
-  { method: 'GET', pattern: '/api/v1/assets', scope: 'asset:read', handler: stub(1, 'Asset list') },
-  { method: 'POST', pattern: '/api/v1/assets', scope: 'asset:write', handler: stub(1, 'Asset registration') },
-  { method: 'GET', pattern: '/api/v1/assets/:id/download', scope: 'asset:read', handler: stub(1, 'Asset download by id (use presign-download in phase 0)') },
-  { method: 'GET', pattern: '/api/v1/layers', scope: 'layer:read', handler: stub(1, 'Custom layers') },
-  { method: 'POST', pattern: '/api/v1/layers', scope: 'layer:write', handler: stub(1, 'Custom layers') },
-  { method: 'GET', pattern: '/api/v1/layers/:id/features', scope: 'layer:read', handler: stub(1, 'Layer features') },
-  { method: 'POST', pattern: '/api/v1/layers/:id/features', scope: 'layer:write', handler: stub(1, 'Layer features') },
-  { method: 'PATCH', pattern: '/api/v1/layers/:id/features', scope: 'layer:write', handler: stub(1, 'Layer features') },
-  { method: 'DELETE', pattern: '/api/v1/layers/:id/features', scope: 'layer:write', handler: stub(1, 'Layer features') },
-  { method: 'POST', pattern: '/api/v1/layers/:id/publish', scope: 'layer:write', handler: stub(1, 'Layer snapshot publish') },
-  { method: 'GET', pattern: '/api/v1/snapshots/:id', scope: 'snapshot:read', handler: stub(1, 'Layer snapshots') },
-  { method: 'POST', pattern: '/api/v1/aggregate', scope: 'aggregate:run', handler: stub(1, 'Statistical aggregation') },
+  // ---- Phase 1: layers / features / snapshots / aggregate ----
+  { method: 'POST', pattern: '/api/v1/layers', scope: 'layer:write', handler: phase1.createLayer },
+  { method: 'GET', pattern: '/api/v1/layers', scope: 'layer:read', handler: phase1.listLayers },
+  { method: 'GET', pattern: '/api/v1/layers/:id', scope: 'layer:read', handler: phase1.getLayer },
+  { method: 'PATCH', pattern: '/api/v1/layers/:id', scope: 'layer:write', handler: phase1.updateLayer },
+  { method: 'DELETE', pattern: '/api/v1/layers/:id', scope: 'layer:write', handler: phase1.deleteLayer },
+  { method: 'GET', pattern: '/api/v1/layers/:id/features', scope: 'layer:read', handler: phase1.listFeatures },
+  { method: 'POST', pattern: '/api/v1/layers/:id/features', scope: 'layer:write', handler: phase1.createFeatures },
+  { method: 'PATCH', pattern: '/api/v1/layers/:id/features/:featureId', scope: 'layer:write', handler: phase1.updateFeature },
+  { method: 'DELETE', pattern: '/api/v1/layers/:id/features/:featureId', scope: 'layer:write', handler: phase1.deleteFeature },
+  { method: 'POST', pattern: '/api/v1/layers/:id/import', scope: 'layer:write', handler: phase1.importFeatures },
+  { method: 'GET', pattern: '/api/v1/layers/:id/export', scope: 'layer:read', handler: phase1.exportFeatures },
+  { method: 'POST', pattern: '/api/v1/layers/:id/publish', scope: 'layer:write', handler: phase1.publishSnapshot },
+  { method: 'GET', pattern: '/api/v1/layers/:id/snapshots', scope: 'layer:read', handler: phase1.listSnapshots },
+  { method: 'POST', pattern: '/api/v1/layers/:id/rollback', scope: 'layer:write', handler: phase1.rollbackSnapshot },
+  { method: 'GET', pattern: '/api/v1/snapshots/:id', scope: 'snapshot:read', handler: phase1.getSnapshot },
+  { method: 'POST', pattern: '/api/v1/aggregate', scope: 'aggregate:run', handler: phase1.aggregate },
+  // ---- Phase 1: assets / icon groups ----
+  { method: 'GET', pattern: '/api/v1/assets', scope: 'asset:read', handler: phase1.listAssets },
+  { method: 'POST', pattern: '/api/v1/assets', scope: 'asset:write', handler: phase1.registerAsset },
+  { method: 'GET', pattern: '/api/v1/assets/:id', scope: 'asset:read', handler: phase1.getAsset },
+  { method: 'POST', pattern: '/api/v1/assets/:id/validate', scope: 'asset:write', handler: phase1.validateAsset },
+  { method: 'GET', pattern: '/api/v1/assets/:id/download', scope: 'asset:read', handler: phase1.downloadAsset },
+  { method: 'POST', pattern: '/api/v1/icon-groups', scope: 'asset:write', handler: phase1.createIconGroup },
+  { method: 'GET', pattern: '/api/v1/icon-groups', scope: 'asset:read', handler: phase1.listIconGroups },
+  { method: 'GET', pattern: '/api/v1/icon-groups/:id', scope: 'asset:read', handler: phase1.getIconGroup },
+  { method: 'POST', pattern: '/api/v1/icon-groups/:id/icons', scope: 'asset:write', handler: phase1.addIconToGroup },
+  // ---- Phase 1: scene storage ----
+  { method: 'GET', pattern: '/api/v1/scenes/:id', scope: 'scene:read', handler: phase1.getScene },
+  { method: 'PUT', pattern: '/api/v1/scenes/:id', scope: 'scene:write', handler: phase1.putScene },
+  // ---- Phase 2 stubs (501, never fake data) ----
   { method: 'POST', pattern: '/api/v1/topology/:operation', scope: 'topology:run', handler: stub(2, 'Topology computation') },
   { method: 'GET', pattern: '/api/v1/geofences', scope: 'geofence:read', handler: stub(2, 'Geofences') },
   { method: 'POST', pattern: '/api/v1/geofences', scope: 'geofence:write', handler: stub(2, 'Geofences') },
   { method: 'POST', pattern: '/api/v1/tracks/positions', scope: 'track:write', handler: stub(2, 'Track position reporting') },
-  { method: 'GET', pattern: '/api/v1/scenes/:id', scope: 'scene:read', handler: stub(1, 'Scene documents') },
-  { method: 'PUT', pattern: '/api/v1/scenes/:id', scope: 'scene:write', handler: stub(1, 'Scene documents') },
 ];
 
 function matchRoute(method, pathname) {
@@ -167,7 +179,8 @@ async function presignUpload(ctx) {
         headers: { 'Content-Type': contentType, ...(sizeBytes ? { 'Content-Length': String(sizeBytes) } : {}) },
         assetId: asset?.id ?? null,
         status: 'presigned',
-        note: 'Upload is not confirmed until the object exists in storage; phase 0 does not run content validation (magic bytes / quarantine) yet.',
+        note: 'Upload is not confirmed until the object exists in storage. Register the asset ' +
+          '(POST /api/v1/assets) and run POST /api/v1/assets/:id/validate for magic-byte / reference checks.',
       },
     },
   };
@@ -184,7 +197,7 @@ async function presignDownload(ctx) {
     // Cross-tenant access answers "not found" so existence is not leaked.
     throw new HttpError(404, 'ASSET_NOT_FOUND', 'Asset not found.');
   }
-  const registered = await ctx.store.findAssetByKey(String(objectKey)).catch(() => null);
+  const registered = await ctx.store.findAssetByKey(String(objectKey), ctx.key.tenantId).catch(() => null);
   const signed = await ctx.storage.presign({
     method: 'GET', key: String(objectKey),
     expiresSeconds: ctx.query.get('expiresSeconds') ? Number(ctx.query.get('expiresSeconds')) : undefined,
@@ -402,7 +415,7 @@ export function createApp({ config, store, storage }) {
     }
     if (pathname === '/' && req.method === 'GET') {
       send(200, {
-        service: 'atlasforge-api', version: config.version, phase: 0, crs: 'EPSG:4326',
+        service: 'atlasforge-api', version: config.version, phase: 1, crs: 'EPSG:4326',
         health: '/health',
         endpoints: ROUTES.map((r) => `${r.method} ${r.pattern} (scope: ${r.scope})`),
         note: 'All /api endpoints require a Bearer access_key; unmapped endpoints are denied by default.',

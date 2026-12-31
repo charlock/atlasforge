@@ -160,6 +160,14 @@ async function main(): Promise<void> {
   });
   atlas.on("selection:change", ({ selectedIds }) =>
     log(`selection:change [${selectedIds.join(", ")}]`));
+  atlas.on("layer:load", (p) =>
+    log(`layer:load ${p.layerId} source=${p.source} features=${p.featureCount}` +
+      `${p.snapshotVersion !== undefined ? ` snapshot=v${p.snapshotVersion}` : ""}` +
+      `${p.truncated ? "（已截断）" : ""}`));
+  atlas.on("snapshot:change", (p) =>
+    log(`snapshot:change ${p.snapshotId} v${p.version}`));
+  atlas.on("aggregate:load", (p) =>
+    log(`aggregate:load ${p.method} total=${p.totalFeatures} clusters=${p.clusterCount}`));
 
   const added = atlas.addScene(demoScene);
   log(`Scene 对象已加入：${added.addedIds.join(", ")}`);
@@ -201,6 +209,65 @@ async function main(): Promise<void> {
     atlas.clearSelection();
     showResults("清除选择", []);
   });
+  // 第 1 期图层演示：填 key 后加载图层/聚合/快照切换（真实 API）
+  const layerKeyInput = document.getElementById("layer-key") as HTMLInputElement;
+  const layerIdInput = document.getElementById("layer-id") as HTMLInputElement;
+  const snapshotIdInput = document.getElementById("snapshot-id") as HTMLInputElement;
+  const chkCluster = document.getElementById("chk-cluster") as HTMLInputElement;
+  layerKeyInput.value = accessKey ??
+    localStorage.getItem("atlasforge.editor.accessKey") ?? "";
+  let loadedLayerId = "";
+  let layerVisible = true;
+  const applyKey = () => atlas.setAccessKey(layerKeyInput.value.trim() || undefined);
+  document.getElementById("btn-load-layer")!.addEventListener("click", async () => {
+    const layerId = layerIdInput.value.trim();
+    if (!layerId) { log("图层演示：请填写图层 id"); return; }
+    applyKey();
+    try {
+      const result = await atlas.loadLayer(layerId, { cluster: chkCluster.checked });
+      loadedLayerId = layerId;
+      layerVisible = true;
+      log(`图层已加载：${result.featureCount} 要素${result.truncated ? "（分页截断，明示）" : ""}`);
+    } catch (error) {
+      log(`图层加载失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+  document.getElementById("btn-toggle-layer")!.addEventListener("click", () => {
+    if (!loadedLayerId) { log("图层演示：尚未加载图层"); return; }
+    layerVisible = !layerVisible;
+    atlas.setLayerVisibility(loadedLayerId, layerVisible);
+    log(`图层 ${loadedLayerId} ${layerVisible ? "显示" : "隐藏"}`);
+  });
+  document.getElementById("btn-aggregate")!.addEventListener("click", async () => {
+    const layerId = layerIdInput.value.trim() || loadedLayerId;
+    if (!layerId) { log("图层演示：请填写图层 id"); return; }
+    applyKey();
+    try {
+      const result = await atlas.loadAggregate({
+        layerId, method: "grid", cellSizeMeters: 200,
+      });
+      log(`后端聚合：共 ${result.totalFeatures} 要素，${result.clusters.length} 聚类` +
+        `${result.note ? `，口径：${result.note}` : "（仅展示）"}`);
+    } catch (error) {
+      log(`聚合失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+  document.getElementById("btn-switch-snapshot")!.addEventListener("click", async () => {
+    const snapshotId = snapshotIdInput.value.trim();
+    if (!snapshotId) { log("图层演示：请填写快照 id"); return; }
+    applyKey();
+    try {
+      const result = loadedLayerId
+        ? await atlas.switchSnapshot(loadedLayerId, snapshotId)
+        : await atlas.loadSnapshot(snapshotId);
+      loadedLayerId = result.layerId;
+      layerIdInput.value = result.layerId;
+      log(`已切换快照 v${result.snapshotVersion}：${result.featureCount} 要素`);
+    } catch (error) {
+      log(`快照切换失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+
   document.getElementById("btn-api")!.addEventListener("click", async () => {
     const client = new AtlasClient({ baseUrl: "", accessKey, retries: 1 });
     try {

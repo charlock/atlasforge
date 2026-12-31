@@ -189,3 +189,169 @@ test("AtlasClient: 超时与网络错误类型化；非幂等不重试", async (
     AtlasNetworkError);
   assert.equal(posts, 1);
 });
+
+// ---------- 第 1 期：图层/要素/快照/聚合/资产客户端 ----------
+
+function recordingClient(handler) {
+  const calls = [];
+  const client = new AtlasClient({
+    accessKey: "k-write", retries: 0,
+    fetchFn: async (url, init) => {
+      calls.push({ url, method: init.method,
+        body: init.body ? JSON.parse(init.body) : undefined,
+        headers: init.headers });
+      return handler(url, init);
+    },
+  });
+  return { client, calls };
+}
+
+test("AtlasClient: {data} 信封解包（含 getBasemaps 口径统一）", async () => {
+  const { client } = recordingClient(() =>
+    fakeResponse(200, { data: [{ id: "cn", version: "2026.12" }], source: "x" }));
+  const list = await client.getBasemaps();
+  assert.equal(Array.isArray(list), true);
+  assert.equal(list[0].id, "cn");
+});
+
+test("AtlasClient: 图层 CRUD 路径/方法/请求体", async () => {
+  const layer = { id: "L1", name: "园区POI", geometryType: "point", version: 3 };
+  const { client, calls } = recordingClient((url, init) => {
+    if (init.method === "DELETE") return fakeResponse(204, "");
+    return fakeResponse(200, { data: init.method === "GET" && url.endsWith("/layers") ? [layer] : layer });
+  });
+  assert.deepEqual((await client.listLayers()).map((l) => l.id), ["L1"]);
+  await client.createLayer({ name: "园区POI", geometryType: "point" });
+  await client.getLayer("L1");
+  await client.updateLayer("L1", { name: "改名", expectedVersion: 3 });
+  await client.deleteLayer("L1");
+  assert.deepEqual(calls.map((c) => [c.method, c.url]), [
+    ["GET", "/api/v1/layers"],
+    ["POST", "/api/v1/layers"],
+    ["GET", "/api/v1/layers/L1"],
+    ["PATCH", "/api/v1/layers/L1"],
+    ["DELETE", "/api/v1/layers/L1"],
+  ]);
+  assert.equal(calls[3].body.expectedVersion, 3);
+  assert.equal(calls[0].headers["Authorization"], "Bearer k-write");
+});
+
+test("AtlasClient: 要素查询 meta 透传、批量建/改/删路径", async () => {
+  const fc = { type: "FeatureCollection", features: [
+    { type: "Feature", id: "f1", geometry: { type: "Point", coordinates: [121.5, 31.24] },
+      properties: { name: "正门", _version: 2 } }] };
+  const { client, calls } = recordingClient((url, init) => {
+    if (init.method === "GET") return fakeResponse(200, { data: fc, meta: { total: 1, limit: 10, offset: 0 } });
+    if (init.method === "POST") return fakeResponse(201, { data: fc });
+    if (init.method === "DELETE") return fakeResponse(204, "");
+    return fakeResponse(200, { data: fc.features[0] });
+  });
+  const listed = await client.listFeatures("L1", { bbox: [121.49, 31.23, 121.51, 31.25], limit: 10, offset: 0 });
+  assert.equal(listed.features[0].properties._version, 2);
+  assert.equal(listed.meta.total, 1);
+  assert.match(calls[0].url, /bbox=121\.49%2C31\.23%2C121\.51%2C31\.25/);
+  const created = await client.createFeatures("L1", fc.features);
+  assert.equal(created[0].id, "f1");
+  assert.deepEqual(Object.keys(calls[1].body), ["features"]);
+  await client.updateFeature("L1", "f1", { properties: { name: "南门" }, expectedVersion: 2 });
+  await client.deleteFeature("L1", "f1", 2);
+  assert.deepEqual(calls.slice(2).map((c) => [c.method, c.url]), [
+    ["PATCH", "/api/v1/layers/L1/features/f1"],
+    ["DELETE", "/api/v1/layers/L1/features/f1"],
+  ]);
+  assert.equal(calls[3].body.expectedVersion, 2);
+});
+
+test("AtlasClient: 导入/导出/发布/快照/回滚/聚合/资产/Scene 路径", async () => {
+  const { client, calls } = recordingClient((url) => {
+    if (url.endsWith("/export")) return fakeResponse(200, { data: { type: "FeatureCollection", features: [] } });
+    if (url.endsWith("/snapshots")) return fakeResponse(200, { data: [{ id: "S1", layerId: "L1", version: 1 }] });
+    if (url.includes("/snapshots/")) return fakeResponse(200, { data: {
+      meta: { id: "S1", layerId: "L1", version: 1 },
+      content: { type: "FeatureCollection", features: [] } } });
+    if (url.endsWith("/aggregate")) return fakeResponse(200, { data: {
+      method: "grid", totalFeatures: 3, clusters: [{ id: 1, count: 3, center: [121.5, 31.24] }], note: "仅展示" } });
+    if (url.endsWith("/assets/presign-upload")) return fakeResponse(200, { data: {
+      url: "https://example.test/up", method: "PUT", key: "tenants/t/assets/icon/a.png" } });
+    if (url.endsWith("/assets")) return fakeResponse(200, { data: [{ id: "A1", assetType: "icon", metadata: { group: "园区" } }] });
+    return fakeResponse(200, { data: { id: "S1", layerId: "L1", version: 1 } });
+  });
+  await client.importLayerGeoJSON("L1", { type: "FeatureCollection", features: [] });
+  assert.equal((await client.exportLayerGeoJSON("L1")).type, "FeatureCollection");
+  assert.equal((await client.publishLayer("L1", "首发")).version, 1);
+  assert.equal((await client.listSnapshots("L1"))[0].id, "S1");
+  assert.equal((await client.getSnapshot("S1")).meta.version, 1);
+  await client.rollbackLayer("L1", 1);
+  const agg = await client.aggregate({ layerId: "L1", method: "grid", cellSizeMeters: 200 });
+  assert.equal(agg.clusters[0].count, 3);
+  assert.equal((await client.listAssets())[0].metadata.group, "园区");
+  await client.createAsset({ assetType: "icon", objectKey: "tenants/t/assets/icon/a.png", metadata: { group: "园区" } });
+  assert.match((await client.presignUpload({ assetType: "icon", filename: "a.png" })).key, /icon/);
+  await client.putScene("scene-1", scene);
+  assert.deepEqual(calls.map((c) => [c.method, c.url]), [
+    ["POST", "/api/v1/layers/L1/import"],
+    ["GET", "/api/v1/layers/L1/export"],
+    ["POST", "/api/v1/layers/L1/publish"],
+    ["GET", "/api/v1/layers/L1/snapshots"],
+    ["GET", "/api/v1/snapshots/S1"],
+    ["POST", "/api/v1/layers/L1/rollback"],
+    ["POST", "/api/v1/aggregate"],
+    ["GET", "/api/v1/assets"],
+    ["POST", "/api/v1/assets"],
+    ["POST", "/api/v1/assets/presign-upload"],
+    ["PUT", "/api/v1/scenes/scene-1"],
+  ]);
+  assert.deepEqual(calls[0].body.geojson.type, "FeatureCollection");
+  assert.deepEqual(calls[5].body, { version: 1 });
+});
+
+test("AtlasClient: 401/403/409 错误类型化不吞", async () => {
+  for (const [status, code] of [[401, "UNAUTHORIZED"], [403, "FORBIDDEN"], [409, "VERSION_CONFLICT"]]) {
+    const { client } = recordingClient(() =>
+      fakeResponse(status, { code, message: "m", requestId: "r" }));
+    await assert.rejects(client.updateLayer("L1", { expectedVersion: 1 }), (e) =>
+      e instanceof AtlasApiError && e.status === status && e.code === code);
+  }
+});
+
+test("EventBus: 第 1 期 layer/snapshot/aggregate 事件", async () => {
+  const bus = new EventBus();
+  const seen = [];
+  bus.on("layer:load", (p) => seen.push(["layer:load", p.layerId, p.featureCount]));
+  bus.on("snapshot:change", (p) => seen.push(["snapshot:change", p.snapshotId, p.version]));
+  bus.on("aggregate:load", (p) => seen.push(["aggregate:load", p.method, p.clusterCount]));
+  bus.on("layer:visibility", (p) => seen.push(["layer:visibility", p.visible]));
+  await bus.emit("layer:load", { layerId: "L1", source: "snapshot", snapshotId: "S1", snapshotVersion: 2, featureCount: 5 });
+  await bus.emit("snapshot:change", { layerId: "L1", snapshotId: "S1", version: 2 });
+  await bus.emit("aggregate:load", { layerId: "L1", method: "dbscan", totalFeatures: 9, clusterCount: 2 });
+  await bus.emit("layer:visibility", { layerId: "L1", visible: false });
+  assert.deepEqual(seen, [
+    ["layer:load", "L1", 5],
+    ["snapshot:change", "S1", 2],
+    ["aggregate:load", "dbscan", 2],
+    ["layer:visibility", false],
+  ]);
+});
+
+test("AtlasClient: 快照扁平形态与 Scene document 包裹归一化", async () => {
+  const { client } = recordingClient((url) => {
+    if (url.includes("/snapshots/")) return fakeResponse(200, { data: {
+      id: "S9", layerId: "L1", version: 4, hash: "h", featureCount: 1,
+      style: { color: "#111111" }, schema: { fields: [] },
+      content: { type: "FeatureCollection", features: [] }, aggregate: null } });
+    if (url.includes("/scenes/")) return fakeResponse(200, { data: {
+      id: "scene-1", version: 2, document: scene } });
+    if (url.endsWith("/features")) return fakeResponse(201, { data: {
+      created: ["f1"],
+      features: { type: "FeatureCollection", features: [
+        { type: "Feature", id: "f1", geometry: null, properties: {} }] } } });
+    return fakeResponse(200, { data: {} });
+  });
+  const snap = await client.getSnapshot("S9");
+  assert.equal(snap.meta.layerId, "L1");
+  assert.equal(snap.meta.version, 4);
+  assert.equal(snap.style.color, "#111111");
+  assert.equal((await client.getScene("scene-1")).sceneVersion, "1.0");
+  const created = await client.createFeatures("L1", []);
+  assert.equal(created[0].id, "f1");
+});

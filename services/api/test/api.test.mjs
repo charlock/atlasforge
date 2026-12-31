@@ -173,14 +173,16 @@ test('presign upload/download round trip is tenant-prefixed', async () => {
   assert.equal(crossTenant.json.code, 'ASSET_NOT_FOUND');
 });
 
-test('phase-1 stubs answer 501 explicitly after auth and scope checks', async () => {
-  const layers = await call(base, 'GET', '/api/v1/layers', { key: BOOTSTRAP_KEY });
-  assert.equal(layers.status, 501);
-  assert.equal(layers.json.code, 'NOT_IMPLEMENTED');
-  assert.equal(layers.json.details.phase, 1);
+test('phase-2 stubs answer 501 explicitly after auth and scope checks', async () => {
+  const topology = await call(base, 'POST', '/api/v1/topology/buffer', { key: BOOTSTRAP_KEY, body: {} });
+  assert.equal(topology.status, 501);
+  assert.equal(topology.json.code, 'NOT_IMPLEMENTED');
+  assert.equal(topology.json.details.phase, 2);
 
-  const publish = await call(base, 'POST', '/api/v1/layers/abc/publish', { key: BOOTSTRAP_KEY, body: {} });
-  assert.equal(publish.status, 501);
+  // Phase-1 layers are implemented now (full coverage in phase1.test.mjs).
+  const layers = await call(base, 'GET', '/api/v1/layers', { key: BOOTSTRAP_KEY });
+  assert.equal(layers.status, 200);
+  assert.ok(Array.isArray(layers.json.data));
 
   const unauthenticated = await call(base, 'GET', '/api/v1/layers');
   assert.equal(unauthenticated.status, 401);

@@ -1,4 +1,4 @@
-// AtlasForge phase-0 smoke: API in dev-memory mode (explicitly degraded
+// AtlasForge phase-1 smoke: API in dev-memory mode (explicitly degraded
 // without PostGIS/RustFS) + demo build artifacts + PMTiles sample verify.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -36,14 +36,30 @@ try {
   if (!pkgs.ok || !list.some((p) => (p.id ?? p.name) === "lujiazui-sample")) fail(`sample package missing: ${JSON.stringify(body).slice(0, 300)}`);
   console.log("basemap packages ok:", list.map((p) => p.id ?? p.name).join(","));
 
-  const stub = await fetch(`http://127.0.0.1:${PORT}/api/v1/layers`, { headers: { Authorization: `Bearer ${KEY}` } });
-  if (stub.status !== 501) fail(`phase-1 stub expected 501, got ${stub.status}`);
-  console.log("phase-1 stub 501 explicit ok");
+  const auth = { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" };
+  const layers = await fetch(`http://127.0.0.1:${PORT}/api/v1/layers`, { headers: auth });
+  if (!layers.ok) fail(`phase-1 layers expected 200, got ${layers.status}`);
+  const created = await fetch(`http://127.0.0.1:${PORT}/api/v1/layers`, { method: "POST", headers: auth, body: JSON.stringify({ name: "smoke-layer", geometryType: "point" }) });
+  const layer = (await created.json()).data;
+  if (created.status !== 201 || !layer?.id) fail(`layer create failed ${created.status}`);
+  const feat = await fetch(`http://127.0.0.1:${PORT}/api/v1/layers/${layer.id}/features`, { method: "POST", headers: auth, body: JSON.stringify({ features: [{ type: "Feature", geometry: { type: "Point", coordinates: [121.5, 31.24] }, properties: { name: "smoke" } }] }) });
+  if (feat.status !== 201) fail(`feature create failed ${feat.status}`);
+  const pub = await fetch(`http://127.0.0.1:${PORT}/api/v1/layers/${layer.id}/publish`, { method: "POST", headers: auth, body: "{}" });
+  if (pub.status !== 201) fail(`publish failed ${pub.status}`);
+  console.log("phase-1 layer/feature/publish ok");
 
-  for (const f of ["apps/demo/dist/index.html", "apps/demo/dist/main.js"]) {
-    if (!existsSync(f)) fail(`demo artifact missing ${f} (run npm run build first)`);
+  const stub = await fetch(`http://127.0.0.1:${PORT}/api/v1/topology/contains`, { method: "POST", headers: auth, body: "{}" });
+  if (stub.status !== 501) fail(`phase-2 topology stub expected 501, got ${stub.status}`);
+  console.log("phase-2 stub 501 explicit ok");
+
+  const { readdirSync } = await import("node:fs");
+  for (const app of ["apps/demo/dist", "apps/editor/dist"]) {
+    const files = existsSync(app) ? readdirSync(app) : [];
+    if (!files.includes("index.html") || !files.some((f) => /^main-[A-Za-z0-9]+\.js$/.test(f))) {
+      fail(`${app} fingerprinted artifacts missing: ${files.join(",")} (run npm run build first)`);
+    }
   }
-  console.log("demo dist artifacts ok");
+  console.log("demo/editor dist artifacts ok");
 
   const v = spawnSync("python3", ["pipeline/verify_pmtiles.py", "deploy/data/pmtiles/lujiazui-sample.pmtiles"], { encoding: "utf8" });
   if (v.status !== 0) fail(`pmtiles verify failed: ${v.stdout} ${v.stderr}`);

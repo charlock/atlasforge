@@ -132,4 +132,69 @@ export class ObjectStorage {
     const url = await sdk.getSignedUrl(this.publicClient, command, { expiresIn });
     return { url, expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(), expiresIn };
   }
+
+  /**
+   * Download an object for server-side content validation (phase 1).
+   * Returns { bytes, contentType, sizeBytes }. Throws coded errors:
+   * OBJECT_STORAGE_NOT_CONFIGURED / OBJECT_STORAGE_SDK_MISSING (503),
+   * OBJECT_NOT_FOUND (404), OBJECT_TOO_LARGE (413, above maxBytes — the
+   * caller must say validation was not performed, never fake a pass).
+   */
+  async getObject(key, { maxBytes = 64 * 1024 * 1024 } = {}) {
+    if (!this.configured) {
+      const err = new Error('Object storage is not configured (S3_ENDPOINT and credentials required); content validation cannot run.');
+      err.code = 'OBJECT_STORAGE_NOT_CONFIGURED';
+      err.status = 503;
+      throw err;
+    }
+    const sdk = await this.#clients();
+    if (!sdk) {
+      const err = new Error('AWS S3 SDK is not installed. Run npm install in services/api.');
+      err.code = 'OBJECT_STORAGE_SDK_MISSING';
+      err.status = 503;
+      throw err;
+    }
+    let response;
+    try {
+      response = await this.internalClient.send(
+        new sdk.GetObjectCommand({ Bucket: this.cfg.bucket, Key: key }),
+      );
+    } catch (err) {
+      if (['NoSuchKey', 'NotFound', 'NoSuchBucket'].includes(err?.name)) {
+        const notFound = new Error(`Object "${key}" does not exist in storage.`);
+        notFound.code = 'OBJECT_NOT_FOUND';
+        notFound.status = 404;
+        throw notFound;
+      }
+      const unavailable = new Error(`Object storage request failed (${err?.name || 'unknown'}): ${err.message}`);
+      unavailable.code = 'OBJECT_STORAGE_UNAVAILABLE';
+      unavailable.status = 503;
+      throw unavailable;
+    }
+    if (response.ContentLength !== undefined && response.ContentLength > maxBytes) {
+      const err = new Error(
+        `Object is ${response.ContentLength} bytes, above the ${maxBytes}-byte validation limit; content was not validated.`);
+      err.code = 'OBJECT_TOO_LARGE';
+      err.status = 413;
+      throw err;
+    }
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of response.Body) {
+      total += chunk.length;
+      if (total > maxBytes) {
+        const err = new Error(
+          `Object exceeds the ${maxBytes}-byte validation limit; content was not validated.`);
+        err.code = 'OBJECT_TOO_LARGE';
+        err.status = 413;
+        throw err;
+      }
+      chunks.push(chunk);
+    }
+    return {
+      bytes: Buffer.concat(chunks),
+      contentType: response.ContentType ?? null,
+      sizeBytes: total,
+    };
+  }
 }
