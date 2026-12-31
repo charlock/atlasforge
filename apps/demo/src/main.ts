@@ -7,6 +7,9 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { AtlasMap, ATLAS_MAP_CSS } from "@atlasforge/web";
 import { AtlasClient, type Scene, type SelectedFeature } from "@atlasforge/core";
 
+// 构建期注入的带内容哈希指纹的 Worker 文件名（防浏览器/CF 缓存旧版）
+declare const __ATLAS_WORKER_FILE__: string;
+
 const styleEl = document.createElement("style");
 styleEl.textContent = ATLAS_MAP_CSS;
 document.head.appendChild(styleEl);
@@ -128,7 +131,7 @@ async function main(): Promise<void> {
         } as never,
     accessKey,
     apiBase: window.location.origin,
-    workerUrl: new URL("./maplibre-gl-worker.js", import.meta.url).href,
+    workerUrl: new URL(`./${__ATLAS_WORKER_FILE__}`, import.meta.url).href,
     center: demoScene.camera!.center,
     zoom: demoScene.camera!.zoom,
     attribution: "© OpenStreetMap contributors",

@@ -1,47 +1,58 @@
 /**
  * demo 构建：esbuild 打包 TS + MapLibre CSS，拷贝 MapLibre Worker。
- * 产物 dist/main.js + dist/main.css + dist/maplibre-gl-worker.js，
+ * 产物全部带内容哈希指纹（main-<hash>.js/css、maplibre-gl-worker-<hash>.js），
+ * index.html 引用指纹文件且由 nginx 以 no-cache 供给——普通刷新即拿到
+ * 新版，不会被浏览器/Cloudflare 旧缓存（曾 max-age=14400）困住。
  * 全部同源本地文件，断网可开，无 CDN。
- * core/web 以源码别名打入（monorepo 内未发布包）；根 workspace
- * install 后亦可改为消费各包 dist，接口不变。
  */
 import { build } from "esbuild";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
+const dist = join(here, "dist");
 
-await mkdir(join(here, "dist"), { recursive: true });
+await rm(dist, { recursive: true, force: true });
+await mkdir(dist, { recursive: true });
 
-await build({
+// MapLibre v6 Worker 独立文件同源供给；.js 后缀保证 JavaScript MIME
+// （nginx 默认 mime.types 无 .mjs 会以 octet-stream 供给被浏览器拒绝）。
+const workerSrc = require.resolve("maplibre-gl/dist/maplibre-gl-worker.mjs");
+const workerBytes = await readFile(workerSrc);
+const workerHash = createHash("sha256").update(workerBytes).digest("hex").slice(0, 10);
+const workerFile = `maplibre-gl-worker-${workerHash}.js`;
+await copyFile(workerSrc, join(dist, workerFile));
+console.log(`copied worker -> dist/${workerFile}`);
+
+const result = await build({
   entryPoints: [join(here, "src/main.ts")],
   bundle: true,
   format: "esm",
   platform: "browser",
   target: ["es2022"],
-  outfile: join(here, "dist/main.js"),
+  outdir: dist,
+  entryNames: "main-[hash]",
+  define: { __ATLAS_WORKER_FILE__: JSON.stringify(workerFile) },
   alias: {
     "@atlasforge/core": join(here, "../../packages/core/src/index.ts"),
     "@atlasforge/web": join(here, "../../packages/web/src/index.ts"),
-    // web 源码不在 demo node_modules 祖先链上；require.resolve 兼容
-    // 本地安装与根 workspace hoist 两种布局
     "maplibre-gl": dirname(require.resolve("maplibre-gl/package.json")),
   },
   logLevel: "info",
+  metafile: true,
 });
 
-// MapLibre v6 Worker 为独立文件，须同源供给（不走境外源）。
-// 输出改 .js 后缀：nginx 默认 mime.types 无 .mjs 映射时会以
-// application/octet-stream 供给，模块 Worker 被浏览器拒绝加载
-// （2026-12-31 maps.satank.cn 实测根因）；.js 保证 JavaScript MIME。
-const workerSrc = require.resolve("maplibre-gl/dist/maplibre-gl-worker.mjs");
-await copyFile(workerSrc, join(here, "dist/maplibre-gl-worker.js"));
-console.log("copied maplibre-gl-worker.mjs -> dist/maplibre-gl-worker.js");
+const outputs = Object.keys(result.metafile.outputs).map((p) => p.split("/").pop());
+const mainJs = outputs.find((f) => /^main-.*\.js$/.test(f));
+const mainCss = outputs.find((f) => /^main-.*\.css$/.test(f));
+if (!mainJs || !mainCss) throw new Error(`指纹产物缺失: ${outputs.join(",")}`);
 
-// dist 自包含：index.html 一并输出（Compose demo 直接挂 dist 为站点根）
 const html = await readFile(join(here, "index.html"), "utf8");
-await writeFile(join(here, "dist/index.html"), html.replaceAll("./dist/", "./"));
-console.log("wrote dist/index.html");
+await writeFile(join(dist, "index.html"),
+  html.replace("./dist/main.js", `./${mainJs}`).replace("./dist/main.css", `./${mainCss}`));
+console.log(`wrote dist/index.html -> ${mainJs}, ${mainCss}, ${workerFile}`);
+console.log("dist:", (await readdir(dist)).join(" "));
