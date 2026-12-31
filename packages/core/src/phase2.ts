@@ -203,6 +203,7 @@ export interface TrackGap {
   fromAt?: string;
   toAt?: string;
   gapSeconds?: number;
+  durationSeconds?: number;
   [key: string]: unknown;
 }
 

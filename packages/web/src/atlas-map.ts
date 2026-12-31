@@ -877,7 +877,7 @@ export class AtlasMap {
   }> {
     if (typeof layerIdOrGeometry !== "string") {
       const result = await this.client.topologyContains({
-        a: layerIdOrGeometry, b: lngLat,
+        a: layerIdOrGeometry, b: { type: "Point", coordinates: lngLat },
       });
       void this.bus.emit("topology:result", {
         operation: "contains", engine: result.engine, note: result.note,
@@ -893,7 +893,7 @@ export class AtlasMap {
       if (!feature.geometry) continue;
       checked++;
       last = await this.client.topologyContains({
-        a: feature.geometry, b: lngLat,
+        a: feature.geometry, b: { type: "Point", coordinates: lngLat },
       });
       if (last.result) {
         void this.bus.emit("topology:result", {

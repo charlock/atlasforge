@@ -501,7 +501,7 @@ async function main(): Promise<void> {
           ? `（${reported.events.map((e) => e.kind ?? e.type).join("、")}）` : "") +
         `、gap ${reported.gaps.length} 段` +
         (reported.gaps.length
-          ? `（${reported.gaps.map((g) => `${g.gapSeconds ?? "?"}s`).join("、")}）` : ""));
+          ? `（${reported.gaps.map((g) => `${g.durationSeconds ?? g.gapSeconds ?? "?"}s`).join("、")}）` : ""));
       const shown = await atlas.showTrack(trackId, {
         gapSeconds: 120, follow: p2Follow.checked,
       });
@@ -565,8 +565,14 @@ async function main(): Promise<void> {
       const client = atlas.getClient();
       const templates = await client.listResourceCategoryTemplates();
       p2log(`类别模板 ${templates.length} 个：${templates.map((t) => `${t.id}(${t.name})`).join("、") || "无"}`);
+      const existing = new Set(
+        (await client.listResourceCategories()).map((c) => c.id));
       const wanted = ["hotel", "scenic"];
       for (const categoryId of wanted) {
+        if (existing.has(categoryId)) {
+          p2log(`类别 ${categoryId} 已注册，复用现有类别`);
+          continue;
+        }
         const template = templates.find((t) => t.id === categoryId);
         if (!template) {
           p2log(`模板 ${categoryId} 不存在（明示跳过注册）`);
