@@ -44,13 +44,13 @@ test("样例 style.json: 变换后无相对 URL，sprite 文件真实存在，gl
   for (const url of urls) {
     assert.match(url, /^https?:\/\//, `URL 必须为绝对地址: ${url}`);
   }
-  assert.equal(style.sprite, "https://maps.example.test/basemap/sprites/sprite");
+  assert.equal(style.sprite, "https://maps.example.test/basemap/sprites-v2/sprite");
   // sprite 指向的同源文件在仓内真实存在（json/png 及 @2x）
   const spritesDir = fileURLToPath(
-    new URL("../../../deploy/data/basemap/sprites/", import.meta.url));
+    new URL("../../../deploy/data/basemap/sprites-v2/", import.meta.url));
   for (const f of ["sprite.json", "sprite.png", "sprite@2x.json", "sprite@2x.png"]) {
     assert.ok(existsSync(spritesDir + f), `缺失 sprite 文件 ${f}`);
   }
   // 入参不被修改
-  assert.equal(raw.sprite, "./sprites/sprite");
+  assert.equal(raw.sprite, "./sprites-v2/sprite");
 });
