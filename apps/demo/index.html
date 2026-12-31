@@ -4,14 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AtlasForge 演示 · 陆家嘴</title>
+<link rel="icon" type="image/svg+xml" href="./__LOGO_SVG__">
+<link rel="icon" type="image/png" sizes="32x32" href="./__FAVICON_32__">
+<link rel="apple-touch-icon" sizes="180x180" href="./__APPLE_TOUCH__">
+<link rel="icon" type="image/png" sizes="192x192" href="./__ICON_192__">
+<link rel="icon" type="image/png" sizes="512x512" href="./__ICON_512__">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AtlasForge 地图服务">
+<meta property="og:image" content="https://maps.satank.cn/__OG_IMAGE__">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="./dist/main.css">
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body { margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2937; }
   header, #banner, footer { flex: none; }
-  header { display: flex; align-items: baseline; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e5e7eb; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e5e7eb; }
   header h1 { font-size: 17px; margin: 0; }
+  header .logo { width: 30px; height: 30px; flex: none; display: block; }
   header .sub { font-size: 12px; color: #6b7280; }
   #banner { display: none; padding: 8px 16px; background: #fef3c7; color: #92400e; font-size: 13px; border-bottom: 1px solid #f59e0b; }
   #banner.show { display: block; }
@@ -42,6 +52,7 @@
 </head>
 <body>
 <header>
+  <img class="logo" src="./__LOGO_SVG__" alt="AtlasForge logo" width="30" height="30" data-testid="site-logo">
   <h1>AtlasForge 演示</h1>
   <span class="sub">MapLibre 主引擎 · Scene JSON · 点选 / 框选 / 事件 hook（陆家嘴示例场景，WGS84）</span>
   <a href="/editor/" data-testid="editor-link" style="font-size:13px;color:#2563eb">图层编辑器 →</a>

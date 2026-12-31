@@ -13,6 +13,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const { copyBrandAssets, applyBrandPlaceholders } =
+  await import("../../scripts/brand-assets.mjs");
 const require = createRequire(import.meta.url);
 const dist = join(here, "dist");
 
@@ -57,8 +59,10 @@ const mainJs = outputs.find((f) => /^main-.*\.js$/.test(f));
 const mainCss = outputs.find((f) => /^main-.*\.css$/.test(f));
 if (!mainJs || !mainCss) throw new Error(`指纹产物缺失: ${outputs.join(",")}`);
 
+const brand = await copyBrandAssets(dist);
 const html = await readFile(join(here, "index.html"), "utf8");
 await writeFile(join(dist, "index.html"),
-  html.replace("./dist/main.js", `./${mainJs}`).replace("./dist/main.css", `./${mainCss}`));
+  applyBrandPlaceholders(html, brand)
+    .replace("./dist/main.js", `./${mainJs}`).replace("./dist/main.css", `./${mainCss}`));
 console.log(`wrote dist/index.html -> ${mainJs}, ${mainCss}, ${workerFile}`);
 console.log("dist:", (await readdir(dist)).join(" "));
