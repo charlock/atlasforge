@@ -13,7 +13,11 @@
 ## 第 1 期（数据服务 + 编辑器）
 
 后端：自定义图层/要素 CRUD（几何+schema 校验、乐观锁、bbox 查询）、导入导出、不可变快照发布/回滚、后端统计聚合（PostGIS 网格/DBSCAN）、资产登记与内容校验（魔数/glTF 外部引用）、图标组、Scene 存取；契约见 docs/API.md。
-前端：SDK 图层加载/显隐/样式、展示聚合（MapLibre 原生 cluster，仅展示口径）、后端聚合展示、快照切换；独立编辑器 apps/editor（/editor/：绘制点线面、属性表单、保存落库、发布/回滚、聚合、资产登记摆放、园区/景区模板、撤销重做）。编辑器写操作需 layer:write 等 scope 的 access_key。第 2 期（拓扑 / 轨迹 / 富资源分类）、第 3 期（移动 SDK / 3D Tiles）只留接口桩，见 docs/DECISIONS.md 与各模块明示。
+前端：SDK 图层加载/显隐/样式、展示聚合（MapLibre 原生 cluster，仅展示口径）、后端聚合展示、快照切换；独立编辑器 apps/editor（/editor/：绘制点线面、属性表单、保存落库、发布/回滚、聚合、资产登记摆放、园区/景区模板、撤销重做）。编辑器写操作需 layer:write 等 scope 的 access_key。第 3 期（移动 SDK / 3D Tiles）只留接口桩，见 docs/DECISIONS.md 与各模块明示。
+
+## 第 2 期（拓扑 / 路网 / 围栏轨迹 / 富资源）
+
+后端：拓扑运算只在后端一份（contains/intersects/within/dwithin/buffer/union/intersection/difference/nearest，生产 PostGIS `ST_*` 真算、dev-memory JS 近似并明示）；路网整包版本上传（端点吸附建图、连通性统计明示），部署镜像无 pgRouting/H3，route/isochrone 为后端 Dijkstra、静态速度估算不冒充实时导航，等时圈为可达边缓冲并集近似明示；电子围栏 CRUD + 滞回/最短停留状态机落表（重启不重发），轨迹真实采样上报不插值、采样间隔记 gap、跨围栏长间隔记 uncertain 事件，SSE 实时事件流（since 补发）；富资源类别（内置 hotel/scenic/restaurant/parking 模板、字段 schema、detailCard/filters）与资源 CRUD（schema 校验、category/bbox/q/prop 过滤）。新增 scope `track:read`、`resource:read/write`，版本 `0.3.0-phase2`，契约见 docs/API.md。
 
 ## 快速开始
 

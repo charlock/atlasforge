@@ -1,6 +1,7 @@
-# AtlasForge API 契约（第 1 期后端数据服务）
+# AtlasForge API 契约（第 2 期：拓扑 / 路网 / 围栏轨迹 / 富资源）
 
-版本 `0.2.0-phase1`，根路径 `GET /` 返回 `phase: 1` 与全部已映射端点。
+版本 `0.3.0-phase2`，根路径 `GET /` 返回 `phase: 2` 与全部已映射端点。
+第 1 期图层/要素/快照/聚合/资产/Scene 契约不变（见下文各节）。
 坐标系一律 WGS84（EPSG:4326，`[lng, lat]`），锁定决策 D1。
 
 ## 通用约定
@@ -162,9 +163,163 @@ sha256, status, metadata, createdAt, updatedAt}`，
 `POST|GET|DELETE /api/v1/admin/access-keys[/:id]`（`admin:keys`）、
 `GET /api/v1/admin/audit-logs`（`admin:audit`）、公开 `GET /health[/ready|/live]`。
 
-第 2 期桩（鉴权+scope 后 `501 NOT_IMPLEMENTED`，`details.phase=2`）：
-`POST /api/v1/topology/:operation`、`GET|POST /api/v1/geofences`、
-`POST /api/v1/tracks/positions`。
+
+## 拓扑 Topology（第 2 期，后端唯一计算）
+
+`POST /api/v1/topology/:operation`（`topology:run`），
+`operation ∈ contains, intersects, within, dwithin, buffer, union,
+intersection, difference, nearest, route, isochrone`；未知操作
+`422 UNKNOWN_OPERATION`。几何参数接受 GeoJSON Geometry 或 Feature。
+所有结果带 `engine` 与 `note` 明示口径：生产 `postgis`（`ST_*` 真算，
+距离/缓冲走 geography 米）；dev-memory `js-approx`（本地投影近似，
+叠加运算为有符号距离场 marching squares，边界精度约一个网格单元，
+线/点型叠加结果返回 `null`）。**拓扑只在后端算一份，前端只渲染结果。**
+
+| operation | 请求 | `data` |
+|---|---|---|
+| `contains` / `intersects` / `within` | `{a, b}` | `{operation, result: boolean, engine, note}` |
+| `dwithin` | `{a, b, distanceMeters}`（≥0） | 同上，`result: boolean`，另带 `distanceMeters` |
+| `buffer` | `{a, distanceMeters}`（可负=收缩） | `result: Geometry \| null`（收缩到空为 null） |
+| `union` / `intersection` / `difference` | `{a, b}` | `result: Geometry \| null`（空结果 null，note 明示） |
+| `nearest` | `{point, layerId?, features?, limit?}` | `result: FeatureCollection`，按 `properties._distanceMeters` 升序；`point` 接受 `[lng,lat]`/Point/Feature，`features` 接受 Feature 数组或 FeatureCollection，`limit` 默认 5、上限 100；`layerId` 不存在/跨租户 `404` |
+| `route` | `{networkId, from, to}` | 见路网 |
+| `isochrone` | `{networkId, from, maxMinutes}` | 见路网 |
+
+几何无效 `422 INVALID_GEOMETRY`（`details.field` 指明 `a`/`b`/条目）。
+
+## 路网 Road Networks / route / isochrone
+
+部署的 PostGIS 镜像**无 pgRouting/H3 扩展**（实测仅 postgis 3.4.3），
+故路网整包存后端（节点+边表），route/isochrone 用**后端 Dijkstra**
+（双 store 同一份实现），响应 `engine: "backend-dijkstra"` 并在 note
+明示替代口径。速度为静态估算，**不冒充实时导航**（无路况/转向限制）。
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `POST /api/v1/topology/road-networks` | `topology:run` | `{id?, name, source?, geojson: FeatureCollection}` → `201 {id, name, source, edgeCount, nodeCount, componentCount, isolatedEdgeCount, bbox, note, createdAt, updatedAt}`；id 重复 `409 ROAD_NETWORK_EXISTS`（整包版本化：新版用新 id 上传，旧版删除） |
+| `GET /api/v1/topology/road-networks` | `topology:run` | 本租户路网清单（摘要） |
+| `GET /api/v1/topology/road-networks/:id` | `topology:run` | 摘要 + `geojson`（边 FeatureCollection，含 name/oneway/lengthMeters/durationSeconds） |
+| `DELETE /api/v1/topology/road-networks/:id` | `topology:run` | 删除整包（节点/边级联） |
+| `POST /api/v1/topology/route` | `topology:run` | `{networkId, from, to}` → `{operation, networkId, result: Feature(LineString), distanceMeters, durationSeconds, pathNodeCount, snapDistanceMeters: {from, to}, engine, note}`；无路 `422 ROUTE_NOT_FOUND`（details 带 componentCount 与吸附距离） |
+| `POST /api/v1/topology/isochrone` | `topology:run` | `{networkId, from, maxMinutes}` → `{operation, networkId, result: Feature(Polygon/MultiPolygon), reachableEdgeCount, reachableNodeCount, snapDistanceMeters, engine, note}` |
+
+建图口径（响应 note 同步明示）：
+
+- 输入边为 LineString（MultiLineString 拆分）；`properties` 可含
+  `cost` / `durationSeconds` / `speedKmh` / `oneway` / `name`。
+  边权重 = `durationSeconds`，否则 `cost`（按秒等价），否则
+  `length / speedKmh`（默认 30 km/h）。`oneway: true/1/"yes"` 只保留
+  绘制方向，`oneway: -1` 反向。
+- 端点 10 m 内吸附合并为同一节点；线在与他线端点重合的中间顶点处
+  切分。**无共享顶点的交叉不连通**（不做平面化），连通性靠
+  `componentCount` / `isolatedEdgeCount`（孤立单边数）明示。
+- 上限：20000 个要素 / 400000 顶点，超限 422。
+- route 起终点吸附到最近节点，吸附段不计入路线几何，距离在
+  `snapDistanceMeters` 明示。isochrone 为「maxMinutes 内可完整走完的
+  边」50 m 缓冲并集近似（生产 PostGIS `ST_Union/ST_Buffer`，
+  dev-memory JS marching squares，engine 字段区分）；部分可达的长边
+  被排除，边界低估可达范围，note 明示。无可达边时返回起点 50 m 缓冲圆。
+
+## 围栏 Geofences
+
+围栏对象：`{id, name, geometry(Polygon/MultiPolygon),
+hysteresisMeters（默认 10）, minDwellSeconds（默认 0）, enabled（默认 true）,
+version, createdAt, updatedAt}`。`id` 可客户端指定
+（`[A-Za-z0-9._-]{1,128}`）或服务端生成；同租户重复 `409 GEOFENCE_EXISTS`。
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `POST /api/v1/geofences` | `geofence:write` | → `201` 围栏 |
+| `GET /api/v1/geofences` / `GET /api/v1/geofences/:id` | `geofence:read` | 清单/单个 |
+| `PATCH /api/v1/geofences/:id` | `geofence:write` | `{name?, geometry?, hysteresisMeters?, minDwellSeconds?, enabled?, expectedVersion?}`；冲突 `409 GEOFENCE_VERSION_CONFLICT` |
+| `DELETE /api/v1/geofences/:id` | `geofence:write` | 删围栏与状态；历史事件保留（`geofenceId` 置 null、`geofenceName` 快照保留） |
+| `GET /api/v1/geofences/:id/events?limit=` | `geofence:read` | 该围栏最近 limit 条事件（默认 100、上限 1000），页内按时间升序 |
+
+状态机口径：
+
+- **滞回**：进入须深入围栏 ≥ `hysteresisMeters`，离开须远离边界
+  ≥ `hysteresisMeters`（0 关闭）；浅入/浅出不翻转，防边界抖动。
+  初始状态 unknown：首次在外静默确立，首次在内（过滞回+停留）发 enter。
+- **最短停留**：状态翻转须被采样连续观察 ≥ `minDwellSeconds`
+  （采样时间口径，无墙钟定时器）才在确认采样时刻发 enter/exit，
+  事件带 `since`（首次观察时刻）；中途返回则取消 pending。
+- 状态落 `geofence_states` 表（含 pending），**重启不重发**已确认的
+  enter/exit。`enabled=false` 的围栏不参与判定（状态保留）。
+  改围栏几何/参数不重置状态。
+
+## 轨迹 Tracks / 事件 Events / SSE
+
+轨迹对象：`{id, name, subjectId, pointCount, lastPosition: [lng,lat]|null,
+lastAt, createdAt, updatedAt}`。
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `POST /api/v1/tracks` | `track:write` | `{id?, name?, subjectId?}` → `201`；重复 `409 TRACK_EXISTS` |
+| `GET /api/v1/tracks` / `GET /api/v1/tracks/:id` | `track:read` | 清单/单个（含 pointCount/lastPosition/lastAt） |
+| `POST /api/v1/tracks/positions` | `track:write` | `{trackId, positions: [{lngLat, at, accuracyMeters?, source?}], gapSeconds?（默认 120）}` → `201 {trackId, trackCreated, accepted, events, gaps, ignoredOutOfOrder?, note}`；track 不存在自动创建（`trackCreated: true`，name=trackId）；单次上限 5000 点 |
+| `GET /api/v1/tracks/:id/positions?from&to&limit&gapSeconds` | `track:read` | `{data: {trackId, points, gaps, meta: {total, returned, truncated, gapSeconds, note}}}`；`limit` 默认 1000、上限 10000；带 `from` 取范围内最早 limit 点，不带取最新 limit 点，均按时间升序返回 |
+| `GET /api/v1/tracks/:id/events?limit=` | `track:read` | 该轨迹最近事件，页内升序 |
+| `GET /api/v1/events?trackId=&geofenceId=&limit=` | `track:read` | 按轨迹/围栏过滤的最近事件，页内升序 |
+| `GET /api/v1/events/stream?since=` | `track:read` | SSE，见下 |
+
+采样口径（真实采样、不插值）：
+
+- 位置按采样时刻 `at`（ISO8601 或 epoch 毫秒，缺省为服务端接收时刻）
+  排序后逐点判定，**不在采样点之间插值**。相邻采样间隔
+  > `gapSeconds` 记入 `gaps`（`{fromAt, toAt, durationSeconds}`，
+  含与上一批最后一点的间隔）。
+- 间隔超阈值且跨越围栏（前后状态不同）发 **`uncertain`** 事件而非
+  伪造 enter/exit 时刻：`{type: "uncertain", fromStatus, toStatus,
+  gapSeconds, reason: "sampling_gap_crossing", note}`，状态更新为新侧，
+  后续同侧采样不重复发。同侧长间隔不发事件（期间是否进出过不可知，
+  仅 gaps 明示）。
+- 乱序采样（`at` ≤ 已处理时刻）照常落库但不重跑围栏判定，计数在
+  `ignoredOutOfOrder` 明示。
+- 事件对象：`{id（字符串）, type: enter|exit|uncertain, trackId,
+  geofenceId, geofenceName, at, position, fromStatus, toStatus,
+  since?, gapSeconds?, reason?, note?, createdAt}`。
+
+SSE（`GET /api/v1/events/stream`，`text/event-stream`）：
+
+- 鉴权/scope/限流/审计与普通请求一致；日配额在连接时扣 1 次，
+  长连接本身不再逐事件扣费。需 `Authorization: Bearer` 头
+  （浏览器原生 EventSource 不能带头，前端用 fetch 流式读取）。
+- 事件名：`ready`（连接确认，带 replayed 计数）、
+  `geofence:enter` / `geofence:exit` / `geofence:uncertain`
+  （data 为事件对象，带 `id:` 行）、`track:update`
+  （`{trackId, accepted, lastPosition, lastAt, gaps}`）。
+  心跳注释行 `: heartbeat` 每 15 s（`SSE_HEARTBEAT_MS` 可调）。
+- `?since=<事件id>` 或 `?since=<ISO8601>` 先补发已落库的围栏事件
+  （上限 1000 条）再转实时；`track:update` 仅实时、不补发。
+- 实时推送为进程内订阅（单实例口径）：其他 API 副本产生的事件不
+  实时推送，靠断线重连 `since` 补发兜底。
+
+## 富资源 Resource Categories / Resources
+
+类别对象：`{id（slug）, name, fields: [{name, label, type, required,
+options?}], icon, detailCard, filters, version, resourceCount,
+createdAt, updatedAt}`。`type ∈ string/number/integer/boolean/enum/
+array/object`，`enum` 必须带非空 `options`。资源对象：
+`{id, categoryId, name, position: [lng,lat], geometry, properties,
+version, createdAt, updatedAt}`（`geometry` 缺省为 position 的 Point，
+可传更丰富的几何；`position` 为 bbox 查询的规范点）。
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `GET /api/v1/resource-categories/templates` | `resource:read` | 内置模板 `hotel`（酒店）/`scenic`（景区）/`restaurant`（餐饮）/`parking`（停车场），含 fields/detailCard/filters；模板本身不落库，POST 到类别端点才在本租户创建 |
+| `POST /api/v1/resource-categories` | `resource:write` | `{id?（slug，缺省由 name 生成）, name, fields?, icon?, detailCard?, filters?}` → `201`；同租户 id 重复 `409 RESOURCE_CATEGORY_EXISTS` |
+| `GET /api/v1/resource-categories` / `GET /api/v1/resource-categories/:id` | `resource:read` | 清单/单个（含 resourceCount） |
+| `PATCH /api/v1/resource-categories/:id` | `resource:write` | `{name?, fields?, icon?, detailCard?, filters?, expectedVersion?}`；改 fields 不追溯校验存量资源（响应 note 明示），新/改资源按新 schema 校验 |
+| `DELETE /api/v1/resource-categories/:id` | `resource:write` | 类别下有资源时 `409 RESOURCE_CATEGORY_IN_USE`（details 带 resourceCount），先删/移资源 |
+| `POST /api/v1/resources` | `resource:write` | `{id?, categoryId, name, position, geometry?, properties?}` → `201`；类别不存在/跨租户 `404 RESOURCE_CATEGORY_NOT_FOUND`；id 重复 `409 RESOURCE_EXISTS` |
+| `GET /api/v1/resources?category=&bbox=&q=&prop.<field>=&limit=&offset=` | `resource:read` | `{data: [...], meta: {total, returned, truncated}}`；`limit` 默认 100、上限 1000。`q` 匹配 name 与 properties 文本；`prop.<field>=值` 按字符串比较（数字/布尔按其字符串形式，数组字段含该值即命中）；多条件 AND |
+| `GET /api/v1/resources/:id` | `resource:read` | 单个 |
+| `PATCH /api/v1/resources/:id` | `resource:write` | `{categoryId?, name?, position?, geometry?, properties?, expectedVersion?}`；properties 浅合并后按（新）类别 schema 校验；冲突 `409 RESOURCE_VERSION_CONFLICT` |
+| `DELETE /api/v1/resources/:id` | `resource:write` | 删除 |
+
+schema 校验失败 `422 RESOURCE_SCHEMA_VALIDATION`，
+`details.fields: [{field, reason}]` 逐字段指明（必填缺失/类型不符/
+enum 值不在 options）。schema 之外的额外 properties 允许保留。
 
 ## 数据与隔离实现口径
 
@@ -172,6 +327,12 @@ sha256, status, metadata, createdAt, updatedAt}`，
   icon_groups/icon_group_items`，`geometry(Geometry,4326)` + GiST、
   JSONB GIN、唯一约束（快照 `(layer_id, version)`、图标组 `(tenant_id, name)`、
   Scene `(tenant_id, id)`）；`assets` 加 `name` 列与 `validated` 状态。
+- 迁移 `003_phase2.sql`：`road_networks/road_nodes/road_edges`、
+  `geofences/geofence_states`、`tracks/track_points/events`、
+  `resource_categories/resources`；文本 id 按租户复合主键
+  `(tenant_id, id)` + 复合外键，几何 GiST、JSONB GIN、RLS 同 002 口径，
+  幂等。事件表 `geofence_id` 无外键（删围栏保留事件历史）；
+  资源→类别外键 `RESTRICT`（应用层先答 409）。
 - 租户隔离以**应用层查询过滤为主**（每条查询带 `tenant_id`，跨租户 404）；
   RLS 为兜底：新表 `ENABLE ROW LEVEL SECURITY` + `tenant_isolation` 策略
   （`tenant_id = atlasforge.tenant_id` 设置），PgStore 每事务 `SET LOCAL`
@@ -180,9 +341,12 @@ sha256, status, metadata, createdAt, updatedAt}`，
 - 快照不可变：应用无更新/删除路径 + DB UPDATE 触发器拒绝改写；
   删除仅随图层/租户级联。
 - MemoryStore（无 `DATABASE_URL` 的 dev 模式）与 PgStore 同接口同语义，
-  几何校验/聚合为纯 JS 等价实现；`/health` 明示 `dev-memory` 降级，
+  几何校验/聚合/拓扑为纯 JS 等价实现；`/health` 明示 `dev-memory` 降级，
   数据不落盘。差异：bbox 为 bbox-相交近似、质心为顶点平均、
-  超 600 点的环自交检查跳过（生产由 `ST_IsValid` 兜底）。
+  超 600 点的环自交检查跳过（生产由 `ST_IsValid` 兜底）、
+  拓扑谓词 DE-9IM 边界细节近似、叠加/等时圈为 marching squares 近似
+  （响应 engine/note 明示）。路网 Dijkstra 与围栏状态机双模式同一份代码；
+  围栏分类生产走 `ST_Covers` + 边界 geography 距离，dev 为 JS 等价判定。
 
 ## 错误码表
 
@@ -195,7 +359,11 @@ sha256, status, metadata, createdAt, updatedAt}`，
 | 403 | `ASSET_KEY_FORBIDDEN` | 预签名上传 key 不在本租户前缀下（第 0 期口径） |
 | 403 | `ASSET_REJECTED` | 校验未通过的资产不可下载 |
 | 404 | `LAYER_NOT_FOUND` / `FEATURE_NOT_FOUND` / `SNAPSHOT_NOT_FOUND` / `ASSET_NOT_FOUND` / `ICON_GROUP_NOT_FOUND` / `SCENE_NOT_FOUND` / `ACCESS_KEY_NOT_FOUND` / `NOT_FOUND` | 不存在或跨租户（不区分） |
+| 404 | `ROAD_NETWORK_NOT_FOUND` / `GEOFENCE_NOT_FOUND` / `TRACK_NOT_FOUND` / `RESOURCE_CATEGORY_NOT_FOUND` / `RESOURCE_NOT_FOUND` | 第 2 期资源不存在或跨租户 |
 | 409 | `LAYER_VERSION_CONFLICT` / `FEATURE_VERSION_CONFLICT` / `SCENE_VERSION_CONFLICT` | 乐观锁冲突，`details.currentVersion` |
+| 409 | `GEOFENCE_VERSION_CONFLICT` / `RESOURCE_CATEGORY_VERSION_CONFLICT` / `RESOURCE_VERSION_CONFLICT` | 第 2 期乐观锁冲突，`details.currentVersion` |
+| 409 | `ROAD_NETWORK_EXISTS` / `GEOFENCE_EXISTS` / `TRACK_EXISTS` / `RESOURCE_CATEGORY_EXISTS` / `RESOURCE_EXISTS` | 同租户 id 重复 |
+| 409 | `RESOURCE_CATEGORY_IN_USE` | 类别下仍有资源，`details.resourceCount` |
 | 413 | `BODY_TOO_LARGE` | 请求体超上限 |
 | 422 | `INVALID_NAME` / `INVALID_FIELD` / `INVALID_EXPECTED_VERSION` | 字段不合法 |
 | 422 | `INVALID_GEOMETRY_TYPE` / `GEOMETRY_TYPE_IMMUTABLE` | 图层几何类型问题 |
@@ -211,5 +379,9 @@ sha256, status, metadata, createdAt, updatedAt}`，
 | 422 | `INVALID_SCENE` / `INVALID_SCENE_ID` / `INVALID_SCENE_VERSION` / `SCENE_VERSION_UNSUPPORTED` / `INVALID_SCENE_CRS` | Scene 文档/版本问题 |
 | 422 | `INVALID_SCOPES` / `UNKNOWN_SCOPE` / `INVALID_QUOTA` / `INVALID_EXPIRY` / `CONTENT_TYPE_NOT_ALLOWED` / `INVALID_SIZE` / `ASSET_TOO_LARGE` / `MISSING_OBJECT_KEY` | 第 0 期管理/预签名参数问题 |
 | 429 | `RATE_LIMITED` / `QUOTA_EXCEEDED` | 分钟限流 / 日配额，带 `Retry-After` |
-| 501 | `NOT_IMPLEMENTED` | 第 2 期桩，`details: {phase, feature}` |
+| 422 | `UNKNOWN_OPERATION` / `INVALID_DISTANCE` / `INVALID_POINT` / `INVALID_NEAREST_PARAMS` | 拓扑参数不合法 |
+| 422 | `INVALID_GEOJSON` / `INVALID_ROAD_PROPERTIES` / `TOO_MANY_VERTICES` / `INVALID_NETWORK_ID` / `INVALID_ISOCHRONE_PARAMS` | 路网上传/参数不合法 |
+| 422 | `ROUTE_NOT_FOUND` | 路网内无路（断连/oneway），details 带 componentCount 与吸附距离 |
+| 422 | `INVALID_ID` / `INVALID_GEOFENCE` / `INVALID_TRACK_ID` / `INVALID_POSITIONS` / `INVALID_POSITION` / `TOO_MANY_POSITIONS` / `INVALID_GAP` / `INVALID_TIME_RANGE` / `INVALID_SINCE` | 围栏/轨迹/事件参数不合法 |
+| 422 | `INVALID_CATEGORY_ID` / `INVALID_CATEGORY_FIELDS` / `INVALID_POSITION` / `INVALID_PROPERTIES` / `RESOURCE_SCHEMA_VALIDATION` | 富资源参数/schema 不合法，`details.fields` 指明字段 |
 | 503 | `OBJECT_STORAGE_NOT_CONFIGURED` / `OBJECT_STORAGE_SDK_MISSING` / `OBJECT_STORAGE_UNAVAILABLE` | 对象存储不可用（校验/预签名不假报） |

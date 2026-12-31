@@ -5,8 +5,11 @@
  * 第 1 期：图层/快照真实拉取渲染（loadLayer/loadSnapshot/
  * switchSnapshot）、显隐与样式更新、MapLibre 原生 cluster 展示聚合、
  * 后端聚合结果展示（showAggregate/loadAggregate，口径明示仅展示）。
- * 第 2/3 期能力（拓扑、轨迹/围栏、富资源、Cesium 真三维）
- * 只留方法桩，调用即抛 NotImplementedError 明示，不假装可用。
+ * 第 2 期：拓扑判定/缓冲/最近/路径/等时圈（真实调后端并绘制结果）、
+ * 围栏渲染与 SSE 事件订阅、轨迹真实采样渲染（gap 断开不插值）与
+ * 回放（按采样时刻推进）、富资源类别注册/分类图层/筛选/点选详情。
+ * 第 3 期能力（Cesium 真三维、DEM 地形）只留方法桩，
+ * 调用即抛 NotImplementedError 明示，不假装可用。
  *
  * 降级契约（设计第 10 章错误恢复）：
  * - 底图样式加载失败：自动切空样式继续渲染对象层，onError + map:error
@@ -32,13 +35,38 @@ import {
   type EventMiddleware,
   type LngLat,
   type MapErrorPayload,
+  isInTrackGap,
+  resourcePositionLngLat,
+  splitTrackSegments,
   type AggregateRequest,
   type AggregateResult,
+  type AtlasFeature,
   type AtlasFeatureCollection,
+  type CreateResourceCategoryInput,
+  type Geofence,
+  type GeoJSONGeometry,
+  type IsochroneInput,
+  type IsochroneResult,
   type LayerStyle,
+  type ListResourcesQuery,
+  type Resource,
+  type ResourceCategory,
+  type RouteInput,
+  type RouteResult,
   type Scene,
   type SceneObject,
   type SelectedFeature,
+  type ServerEvent,
+  type TopologyBufferInput,
+  type TopologyGeometryResult,
+  type TopologyNearestInput,
+  type TopologyNearestResult,
+  type TopologyOperand,
+  type TopologyOperation,
+  type TopologyPredicateInput,
+  type TopologyPredicateResult,
+  type TrackGap,
+  type TrackPosition,
 } from "@atlasforge/core";
 import {
   SCENE_LAYER_IDS,
@@ -46,6 +74,20 @@ import {
   sceneObjectsToGeoJSON,
 } from "./geojson.js";
 import { absolutizeStyleUrls } from "./style-url.js";
+import {
+  GEOFENCE_SOURCE_ID,
+  RESOURCE_SOURCE_ID,
+  TOPOLOGY_SOURCE_ID,
+  TRACK_SOURCE_ID,
+  categoryColor,
+  categoryIconText,
+  filterResourcesLocal,
+  geofencesToGeoJSON,
+  overlayLayerIds,
+  resourcesToGeoJSON,
+  topologyResultToGeoJSON,
+  trackToGeoJSON,
+} from "./phase2.js";
 import {
   aggregateRenderLayerIds,
   aggregateSourceId,
@@ -140,6 +182,80 @@ interface AggregateState {
   result: AggregateResult;
 }
 
+// ---------- 第 2 期公开类型 ----------
+export interface ShowTrackResult {
+  trackId: string;
+  pointCount: number;
+  segmentCount: number;
+  gapCount: number;
+}
+
+export interface TrackPlaybackState {
+  trackId: string | null;
+  playing: boolean;
+  speed: number;
+  follow: boolean;
+  /** 当前回放时刻（ISO）；无轨迹时为 null。 */
+  at: string | null;
+  /** 当前采样点位置（真实采样，不插值）；gap 内为上一采样点。 */
+  lngLat: LngLat | null;
+  inGap: boolean;
+  /** 0..1 进度（按采样时间跨度）。 */
+  fraction: number;
+}
+
+export interface TrackingHandle {
+  trackId: string;
+  stop: () => void;
+}
+
+export interface GeofenceSubscription {
+  close: () => void;
+}
+
+export interface LoadResourcesResult {
+  count: number;
+  /** 位置无法解析明示跳过的资源 id。 */
+  skippedIds: string[];
+  markerCount: number;
+  /** 图标标记上限截断时为 true（圆点图层仍全量）。 */
+  markersTruncated: boolean;
+}
+
+export interface ResourceDetail {
+  resource: Resource;
+  category?: ResourceCategory;
+  /** 按类别 fields/detailCard 顺序的详情行（缺值明示为空）。 */
+  rows: { name: string; label: string; value: unknown }[];
+}
+
+interface OverlayState {
+  data: AtlasFeatureCollection;
+  fillOpacity: number;
+  lineWidth: number;
+  circleRadius: number;
+}
+
+interface TrackState {
+  trackId: string;
+  points: TrackPosition[];
+  gaps: TrackGap[];
+  gapSeconds?: number;
+  marker: Marker | null;
+  playback: {
+    playing: boolean;
+    speed: number;
+    follow: boolean;
+    /** 回放虚拟时刻 epoch ms。 */
+    atMs: number;
+    timer: ReturnType<typeof setInterval> | null;
+    lastTickMs: number;
+    lastSampleAt: string | null;
+  };
+}
+
+const RESOURCE_MARKER_LIMIT = 500;
+
 const EMPTY_STYLE: StyleSpecification = {
   version: 8,
   sources: {},
@@ -168,6 +284,20 @@ export class AtlasMap {
   private client: AtlasClient;
   private loadedLayers = new Map<string, LoadedLayerState>();
   private aggregates = new Map<string, AggregateState>();
+  // 第 2 期状态
+  private overlays = new Map<string, OverlayState>();
+  private topologyResults = new Map<string, AtlasFeatureCollection>();
+  private geofences: Geofence[] = [];
+  private trackState: TrackState | null = null;
+  private resourceCategories = new Map<string, ResourceCategory>();
+  private resources: Resource[] = [];
+  private resourceFilter: {
+    categoryId?: string; q?: string;
+    props?: Record<string, string | number | boolean>;
+  } = {};
+  private resourceMarkers = new Map<string, Marker>();
+  private hiddenResourceCategories = new Set<string>();
+  private streamControllers = new Set<AbortController>();
   private boundHoverLayers = new Set<string>();
   private readyPromise: Promise<DegradationState>;
   private resolveReady!: (state: DegradationState) => void;
@@ -240,6 +370,7 @@ export class AtlasMap {
       this.styleReady = true;
       this.renderObjects();
       this.renderAllLayers();
+      this.renderAllOverlays();
       void this.bus.emit("map:load", {
         degraded: this.degradation.basemap !== "ok",
       });
@@ -260,6 +391,10 @@ export class AtlasMap {
           this.renderAggregate(agg);
         }
       }
+      // 第 2 期叠加层（拓扑/围栏/轨迹/资源）样式重载后重挂
+      for (const sourceId of this.overlays.keys()) {
+        if (!this.map.getSource(sourceId)) this.renderOverlay(sourceId);
+      }
     });
     this.map.on("error", (event) => this.handleMapError(event));
     this.map.on("click", (event) => {
@@ -274,6 +409,19 @@ export class AtlasMap {
         lngLat: [event.lngLat.lng, event.lngLat.lat],
         features,
       });
+      // 富资源点选详情事件（与 feature:click 并行，业务取详情卡数据）
+      const resourceHit = features.find((f) => f.type === "resource");
+      if (resourceHit) {
+        const resource = this.resources.find((r) => r.id === resourceHit.id);
+        if (resource) {
+          void this.bus.emit("resource:click", {
+            resource,
+            categoryId: resource.categoryId,
+            lngLat: resourcePositionLngLat(resource.position) ??
+              [event.lngLat.lng, event.lngLat.lat],
+          });
+        }
+      }
     });
     for (const layerId of SCENE_LAYER_IDS) {
       this.map.on("mouseenter", layerId, () => {
@@ -471,8 +619,15 @@ export class AtlasMap {
     if (this.destroyed) return;
     this.destroyed = true;
     this.clearBoxEl();
+    this.stopAllStreams();
+    this.pauseTrack();
+    this.trackState?.marker?.remove();
+    this.trackState = null;
+    for (const marker of this.resourceMarkers.values()) marker.remove();
+    this.resourceMarkers.clear();
     this.loadedLayers.clear();
     this.aggregates.clear();
+    this.overlays.clear();
     for (const marker of this.markers.values()) marker.remove();
     this.markers.clear();
     this.bus.clear();
@@ -493,6 +648,15 @@ export class AtlasMap {
       accessKey,
       accessKeyHeader: this.options.accessKeyHeader,
     });
+    // 旧 key 的 SSE 订阅关闭明示，业务需以新 key 重新订阅
+    if (this.streamControllers.size > 0) {
+      this.stopAllStreams();
+      this.reportError({
+        kind: "other",
+        message: "access_key 已变更，围栏/轨迹事件订阅已关闭，请重新订阅",
+        degraded: this.degradation.basemap !== "ok",
+      });
+    }
   }
 
   /**
@@ -696,31 +860,863 @@ export class AtlasMap {
     }
   }
 
-  // ---------- 后续分期方法桩（明示未实现） ----------
-  /** 第 2 期：拓扑判定（后端 PostGIS 唯一口径）。 */
-  queryTopologyContains(_lngLat: LngLat, _layerId: string): never {
-    throw new NotImplementedError("拓扑包含判定", "第 2 期");
+  // ---------- 第 2 期：拓扑 ----------
+  /**
+   * 拓扑包含判定（后端唯一口径）。
+   * - 第二参为几何/要素：单次 contains {a: 几何, b: 点}。
+   * - 第二参为图层 id（第 0 期桩签名兼容）：拉图层要素逐个判定，
+   *   命中即返回并带 featureId；上限 maxFeatures（默认 200），
+   *   超出明示 truncated，不假装查完全部。
+   */
+  async queryTopologyContains(
+    lngLat: LngLat,
+    layerIdOrGeometry: string | TopologyOperand,
+    options: { maxFeatures?: number } = {},
+  ): Promise<TopologyPredicateResult & {
+    featureId?: string; checked: number; truncated?: boolean;
+  }> {
+    if (typeof layerIdOrGeometry !== "string") {
+      const result = await this.client.topologyContains({
+        a: layerIdOrGeometry, b: lngLat,
+      });
+      void this.bus.emit("topology:result", {
+        operation: "contains", engine: result.engine, note: result.note,
+      });
+      return { ...result, checked: 1 };
+    }
+    const maxFeatures = options.maxFeatures ?? 200;
+    const { features, meta } = await this.client.listFeatures(
+      layerIdOrGeometry, { limit: maxFeatures, offset: 0 });
+    let checked = 0;
+    let last: TopologyPredicateResult | null = null;
+    for (const feature of features) {
+      if (!feature.geometry) continue;
+      checked++;
+      last = await this.client.topologyContains({
+        a: feature.geometry, b: lngLat,
+      });
+      if (last.result) {
+        void this.bus.emit("topology:result", {
+          operation: "contains", engine: last.engine, note: last.note,
+        });
+        return {
+          ...last,
+          featureId: feature.id !== undefined ? String(feature.id) : undefined,
+          checked,
+        };
+      }
+    }
+    const truncated = (meta?.total ?? features.length) > features.length;
+    const result: TopologyPredicateResult = last ?? {
+      operation: "contains", result: false,
+      note: "图层无可判定几何要素",
+    };
+    void this.bus.emit("topology:result", {
+      operation: "contains", engine: result.engine, note: result.note,
+    });
+    return { ...result, checked, truncated };
   }
-  /** 第 2 期：路径规划（pgRouting）。 */
-  queryRoute(_from: LngLat, _to: LngLat): never {
-    throw new NotImplementedError("路径规划", "第 2 期");
+
+  /** 通用拓扑判定（contains/intersects/within/dwithin），不绘制。 */
+  async topologyPredicate(
+    operation: "contains" | "intersects" | "within" | "dwithin",
+    input: TopologyPredicateInput,
+  ): Promise<TopologyPredicateResult> {
+    const result = await this.client.topology<TopologyPredicateResult>(
+      operation, { ...input });
+    void this.bus.emit("topology:result", {
+      operation, engine: result.engine, note: result.note,
+    });
+    return result;
   }
-  /** 第 2 期：等时圈（异步任务）。 */
-  queryIsochrone(_center: LngLat, _minutes: number): never {
-    throw new NotImplementedError("等时圈", "第 2 期");
+
+  /** 缓冲区：调后端并绘制结果面（拓扑结果图层，可与 route 等共存）。 */
+  async topologyBuffer(
+    input: TopologyBufferInput,
+    options: { render?: boolean; id?: string } = {},
+  ): Promise<TopologyGeometryResult> {
+    const result = await this.client.topologyBuffer(input);
+    if (options.render !== false) {
+      this.showTopologyResult("buffer", result.result, options.id);
+    }
+    void this.bus.emit("topology:result", {
+      operation: "buffer", engine: result.engine, note: result.note,
+    });
+    return result;
   }
-  /** 第 2 期：轨迹跟踪实时通道（真实采样不插值）。 */
-  startTracking(_trackId: string): never {
-    throw new NotImplementedError("轨迹跟踪", "第 2 期");
+
+  /** 并/交/差：调后端并绘制结果几何。 */
+  async topologyCombine(
+    operation: "union" | "intersection" | "difference",
+    input: TopologyPredicateInput,
+    options: { render?: boolean; id?: string } = {},
+  ): Promise<TopologyGeometryResult> {
+    const result = await this.client.topology<TopologyGeometryResult>(
+      operation, { ...input });
+    if (options.render !== false) {
+      this.showTopologyResult(operation, result.result, options.id);
+    }
+    void this.bus.emit("topology:result", {
+      operation, engine: result.engine, note: result.note,
+    });
+    return result;
   }
-  /** 第 2 期：围栏事件订阅（后端判定 WS/SSE 推送）。 */
-  subscribeGeofence(_geofenceId: string): never {
-    throw new NotImplementedError("围栏事件订阅", "第 2 期");
+
+  /** 最近要素：调后端并绘制命中点（properties._distanceMeters 为距离）。 */
+  async topologyNearest(
+    input: TopologyNearestInput,
+    options: { render?: boolean; id?: string } = {},
+  ): Promise<TopologyNearestResult> {
+    const result = await this.client.topologyNearest(input);
+    if (options.render !== false) {
+      this.showTopologyResult("nearest", result.result, options.id);
+    }
+    void this.bus.emit("topology:result", {
+      operation: "nearest", engine: result.engine, note: result.note,
+    });
+    return result;
   }
-  /** 第 2 期：富资源类别注册（schema 驱动详情卡/筛选器）。 */
-  registerCategory(_category: string, _schema: unknown): never {
-    throw new NotImplementedError("富资源类别注册", "第 2 期");
+
+  /**
+   * 路径规划：planRoute({networkId, from, to}) 并绘制路线。
+   * 路网口径（演示路网非导航数据等）以返回 note 为准，业务须明示。
+   */
+  async planRoute(
+    input: RouteInput,
+    options: { render?: boolean; id?: string } = {},
+  ): Promise<RouteResult> {
+    const result = await this.client.planRoute(input);
+    if (options.render !== false) {
+      this.showTopologyResult("route", result.result, options.id);
+    }
+    void this.bus.emit("topology:result", {
+      operation: "route", engine: result.engine, note: result.note,
+    });
+    return result;
   }
+
+  /** 第 0 期桩名兼容：queryRoute(from, to, networkId)。 */
+  queryRoute(
+    from: LngLat, to: LngLat, networkId?: string,
+  ): Promise<RouteResult> {
+    if (!networkId) {
+      throw new Error(
+        "路径规划需要 networkId：先经 client.createRoadNetwork 导入路网，" +
+        "再以 planRoute({networkId, from, to}) 调用");
+    }
+    return this.planRoute({ networkId, from, to });
+  }
+
+  /** 等时圈：isochrone({networkId, from, maxMinutes}) 并绘制结果面。 */
+  async isochrone(
+    input: IsochroneInput,
+    options: { render?: boolean; id?: string } = {},
+  ): Promise<IsochroneResult> {
+    const result = await this.client.isochrone(input);
+    if (options.render !== false) {
+      this.showTopologyResult("isochrone", result.result, options.id);
+    }
+    void this.bus.emit("topology:result", {
+      operation: "isochrone", engine: result.engine, note: result.note,
+    });
+    return result;
+  }
+
+  /** 第 0 期桩名兼容：queryIsochrone(center, minutes, networkId)。 */
+  queryIsochrone(
+    center: LngLat, minutes: number, networkId?: string,
+  ): Promise<IsochroneResult> {
+    if (!networkId) {
+      throw new Error(
+        "等时圈需要 networkId：先经 client.createRoadNetwork 导入路网，" +
+        "再以 isochrone({networkId, from, maxMinutes}) 调用");
+    }
+    return this.isochrone({ networkId, from: center, maxMinutes: minutes });
+  }
+
+  /**
+   * 绘制拓扑结果到拓扑结果图层。id 缺省为 operation，
+   * 不同 id 的结果共存（如 buffer+route+isochrone 同屏）。
+   */
+  showTopologyResult(
+    operation: TopologyOperation | string,
+    result: unknown,
+    id?: string,
+  ): { featureCount: number } {
+    const collection = topologyResultToGeoJSON(operation, result);
+    this.topologyResults.set(id ?? operation, collection);
+    this.refreshTopologyOverlay();
+    return { featureCount: collection.features.length };
+  }
+
+  /** 清除拓扑结果：给 id 清单个，不给清全部。 */
+  clearTopology(id?: string): void {
+    if (id) this.topologyResults.delete(id);
+    else this.topologyResults.clear();
+    this.refreshTopologyOverlay();
+  }
+
+  private refreshTopologyOverlay(): void {
+    const features: AtlasFeature[] = [];
+    for (const collection of this.topologyResults.values()) {
+      features.push(...collection.features);
+    }
+    this.setOverlay(TOPOLOGY_SOURCE_ID,
+      { type: "FeatureCollection", features },
+      { fillOpacity: 0.22, lineWidth: 4, circleRadius: 7 });
+  }
+
+  // ---------- 第 2 期：围栏 ----------
+  /** 拉取围栏清单并渲染围栏图层（停用围栏灰显）。 */
+  async loadGeofences(): Promise<Geofence[]> {
+    const geofences = await this.client.listGeofences();
+    this.showGeofences(geofences);
+    return geofences;
+  }
+
+  showGeofences(geofences: readonly Geofence[]): void {
+    this.geofences = [...geofences];
+    this.setOverlay(GEOFENCE_SOURCE_ID, geofencesToGeoJSON(geofences),
+      { fillOpacity: 0.15, lineWidth: 2.5, circleRadius: 6 });
+  }
+
+  getGeofences(): Geofence[] {
+    return [...this.geofences];
+  }
+
+  clearGeofences(): void {
+    this.geofences = [];
+    this.setOverlay(GEOFENCE_SOURCE_ID,
+      { type: "FeatureCollection", features: [] },
+      { fillOpacity: 0.15, lineWidth: 2.5, circleRadius: 6 });
+  }
+
+  /**
+   * 订阅围栏事件（SSE /events/stream，Bearer 头 fetch 流式读）：
+   * 事件经类型化总线发出 geofence:enter/exit/dwell/uncertain 与
+   * track:update；handler 可选同步回调原始归一化事件。
+   * geofenceId 给定时只转发该围栏事件（track:update 仍转发）。
+   * 流异常经 onError/map:error 明示，不静默断开假装正常。
+   */
+  subscribeGeofenceEvents(
+    geofenceId?: string,
+    handler?: (event: ServerEvent) => void,
+    options: { since?: string } = {},
+  ): GeofenceSubscription {
+    const controller = new AbortController();
+    this.streamControllers.add(controller);
+    void this.client.streamEvents({
+      since: options.since,
+      signal: controller.signal,
+      onEvent: (event) => {
+        if (geofenceId && event.geofenceId &&
+            event.geofenceId !== geofenceId) return;
+        handler?.(event);
+        this.dispatchServerEvent(event);
+      },
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return; // 主动关闭不报错
+      this.reportError({
+        kind: "other",
+        message: `围栏事件订阅中断：${error instanceof Error ? error.message : String(error)}`,
+        degraded: this.degradation.basemap !== "ok",
+      });
+    }).finally(() => {
+      this.streamControllers.delete(controller);
+    });
+    return { close: () => controller.abort() };
+  }
+
+  /** 第 0 期桩名兼容：subscribeGeofence(geofenceId)。 */
+  subscribeGeofence(geofenceId: string): GeofenceSubscription {
+    return this.subscribeGeofenceEvents(geofenceId);
+  }
+
+  private dispatchServerEvent(event: ServerEvent): void {
+    const at = event.at ?? new Date().toISOString();
+    if ((event.kind === "enter" || event.kind === "exit" ||
+         event.kind === "dwell") &&
+        event.geofenceId && event.trackId && event.lngLat) {
+      const payload = {
+        geofenceId: event.geofenceId,
+        trackId: event.trackId,
+        lngLat: event.lngLat,
+        at,
+        eventId: event.id,
+        dwellSeconds: event.dwellSeconds,
+        event,
+      };
+      if (event.kind === "enter") void this.bus.emit("geofence:enter", payload);
+      else if (event.kind === "exit") void this.bus.emit("geofence:exit", payload);
+      else void this.bus.emit("geofence:dwell", payload);
+      return;
+    }
+    if (event.kind === "uncertain" && event.trackId) {
+      void this.bus.emit("geofence:uncertain", {
+        geofenceId: event.geofenceId,
+        trackId: event.trackId,
+        lngLat: event.lngLat,
+        at,
+        reason: event.note,
+        event,
+      });
+      return;
+    }
+    if (event.trackId && event.lngLat) {
+      void this.bus.emit("track:update", {
+        trackId: event.trackId, lngLat: event.lngLat, at,
+      });
+      // 正在跟踪该轨迹时把真实采样追加渲染（不插值）
+      if (this.trackState?.trackId === event.trackId) {
+        this.appendTrackPoint({
+          lngLat: event.lngLat, at, source: "stream",
+        });
+      }
+    }
+  }
+
+  private stopAllStreams(): void {
+    for (const controller of this.streamControllers) controller.abort();
+    this.streamControllers.clear();
+  }
+
+  // ---------- 第 2 期：轨迹 ----------
+  /**
+   * 拉取轨迹采样并渲染：真实采样连线，gap 分段断开不插值，
+   * 当前位置标记落在最后采样点。gapSeconds 透传后端分段口径。
+   */
+  async showTrack(
+    trackId: string,
+    options: { gapSeconds?: number; follow?: boolean } = {},
+  ): Promise<ShowTrackResult> {
+    const { points, gaps } = await this.client.getTrackPositions(
+      trackId, { gapSeconds: options.gapSeconds });
+    return this.renderTrack(trackId, points, gaps, options);
+  }
+
+  /** 以已有采样数据渲染轨迹（不上报、不拉取）。 */
+  renderTrack(
+    trackId: string,
+    points: readonly TrackPosition[],
+    gaps: readonly TrackGap[] = [],
+    options: { gapSeconds?: number; follow?: boolean } = {},
+  ): ShowTrackResult {
+    this.pauseTrack();
+    const sorted = [...points].sort(
+      (a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const { collection, segmentCount, pointCount } = trackToGeoJSON(
+      trackId, sorted, { gaps, gapSeconds: options.gapSeconds });
+    this.setOverlay(TRACK_SOURCE_ID, collection,
+      { fillOpacity: 0.15, lineWidth: 3.5, circleRadius: 4 });
+    const last = sorted[sorted.length - 1];
+    this.trackState = {
+      trackId,
+      points: sorted,
+      gaps: [...gaps],
+      gapSeconds: options.gapSeconds,
+      marker: this.trackState?.marker ?? null,
+      playback: {
+        playing: false,
+        speed: this.trackState?.playback.speed ?? 1,
+        follow: options.follow ?? this.trackState?.playback.follow ?? false,
+        atMs: last ? Date.parse(last.at) : Date.now(),
+        timer: null,
+        lastTickMs: 0,
+        lastSampleAt: last?.at ?? null,
+      },
+    };
+    this.updateTrackMarker();
+    return { trackId, pointCount, segmentCount, gapCount: gaps.length };
+  }
+
+  private appendTrackPoint(point: TrackPosition): void {
+    const state = this.trackState;
+    if (!state) return;
+    if (state.points.some((p) => p.at === point.at)) return;
+    const previous = state.points[state.points.length - 1];
+    state.points.push(point);
+    state.points.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    if (previous && state.gapSeconds !== undefined &&
+        Date.parse(point.at) - Date.parse(previous.at) >
+          state.gapSeconds * 1000) {
+      void this.bus.emit("track:gap", {
+        trackId: state.trackId,
+        fromAt: previous.at,
+        toAt: point.at,
+        gapSeconds:
+          (Date.parse(point.at) - Date.parse(previous.at)) / 1000,
+      });
+    }
+    const { collection } = trackToGeoJSON(state.trackId, state.points, {
+      gaps: state.gaps, gapSeconds: state.gapSeconds,
+    });
+    this.setOverlay(TRACK_SOURCE_ID, collection,
+      { fillOpacity: 0.15, lineWidth: 3.5, circleRadius: 4 });
+    if (!state.playback.playing) {
+      state.playback.atMs = Date.parse(point.at);
+      this.updateTrackMarker();
+    }
+  }
+
+  /**
+   * 实时跟踪：先拉历史采样渲染，再订阅 SSE 追加真实采样。
+   * 返回句柄 stop() 关闭订阅。围栏事件同时经总线发出。
+   */
+  async startTracking(
+    trackId: string,
+    options: { gapSeconds?: number; follow?: boolean; since?: string } = {},
+  ): Promise<TrackingHandle> {
+    await this.showTrack(trackId, options);
+    const subscription = this.subscribeGeofenceEvents(
+      undefined, undefined, { since: options.since });
+    return { trackId, stop: () => subscription.close() };
+  }
+
+  clearTrack(): void {
+    this.pauseTrack();
+    this.trackState?.marker?.remove();
+    this.trackState = null;
+    this.setOverlay(TRACK_SOURCE_ID,
+      { type: "FeatureCollection", features: [] },
+      { fillOpacity: 0.15, lineWidth: 3.5, circleRadius: 4 });
+  }
+
+  // 轨迹回放：按采样时刻推进，标记只落在真实采样点，gap 内不移动
+  playTrack(options: { speed?: number; follow?: boolean } = {}): void {
+    const state = this.trackState;
+    if (!state || state.points.length === 0) {
+      throw new Error("无已加载轨迹，先 showTrack/startTracking 再回放");
+    }
+    if (options.speed !== undefined) state.playback.speed = options.speed;
+    if (options.follow !== undefined) state.playback.follow = options.follow;
+    const endMs = Date.parse(state.points[state.points.length - 1].at);
+    if (state.playback.atMs >= endMs) {
+      // 已到结尾再播放：从头开始（明示行为，不假装续播）
+      state.playback.atMs = Date.parse(state.points[0].at);
+      state.playback.lastSampleAt = null;
+    }
+    if (state.playback.playing) return;
+    state.playback.playing = true;
+    state.playback.lastTickMs = performance.now();
+    state.playback.timer = setInterval(() => this.tickPlayback(), 100);
+    this.emitPlayback();
+  }
+
+  pauseTrack(): void {
+    const state = this.trackState;
+    if (!state) return;
+    if (state.playback.timer) clearInterval(state.playback.timer);
+    state.playback.timer = null;
+    if (state.playback.playing) {
+      state.playback.playing = false;
+      this.emitPlayback();
+    }
+  }
+
+  /** 跳转到指定采样时刻（ISO 或 epoch ms）。 */
+  seekTrack(at: string | number): void {
+    const state = this.trackState;
+    if (!state || state.points.length === 0) {
+      throw new Error("无已加载轨迹，先 showTrack/startTracking 再 seek");
+    }
+    const ms = typeof at === "number" ? at : Date.parse(at);
+    if (!Number.isFinite(ms)) throw new Error(`seek 时刻无效：${String(at)}`);
+    const startMs = Date.parse(state.points[0].at);
+    const endMs = Date.parse(state.points[state.points.length - 1].at);
+    state.playback.atMs = Math.min(endMs, Math.max(startMs, ms));
+    state.playback.lastSampleAt = null;
+    this.updateTrackMarker();
+    this.emitPlayback();
+  }
+
+  /** 按 0..1 进度跳转（按采样时间跨度）。 */
+  seekTrackFraction(fraction: number): void {
+    const state = this.trackState;
+    if (!state || state.points.length === 0) {
+      throw new Error("无已加载轨迹，先 showTrack/startTracking 再 seek");
+    }
+    const startMs = Date.parse(state.points[0].at);
+    const endMs = Date.parse(state.points[state.points.length - 1].at);
+    const clamped = Math.min(1, Math.max(0, fraction));
+    this.seekTrack(startMs + (endMs - startMs) * clamped);
+  }
+
+  setTrackSpeed(speed: number): void {
+    if (!Number.isFinite(speed) || speed <= 0) {
+      throw new Error(`回放倍速须为正数：${speed}`);
+    }
+    if (this.trackState) this.trackState.playback.speed = speed;
+  }
+
+  setTrackFollow(follow: boolean): void {
+    if (this.trackState) {
+      this.trackState.playback.follow = follow;
+      if (follow) this.updateTrackMarker();
+    }
+  }
+
+  getTrackPlaybackState(): TrackPlaybackState {
+    const state = this.trackState;
+    if (!state || state.points.length === 0) {
+      return {
+        trackId: state?.trackId ?? null, playing: false,
+        speed: state?.playback.speed ?? 1,
+        follow: state?.playback.follow ?? false,
+        at: null, lngLat: null, inGap: false, fraction: 0,
+      };
+    }
+    const startMs = Date.parse(state.points[0].at);
+    const endMs = Date.parse(state.points[state.points.length - 1].at);
+    const sample = this.sampleAt(state.playback.atMs);
+    return {
+      trackId: state.trackId,
+      playing: state.playback.playing,
+      speed: state.playback.speed,
+      follow: state.playback.follow,
+      at: new Date(state.playback.atMs).toISOString(),
+      lngLat: sample?.lngLat ?? null,
+      inGap: isInTrackGap(state.playback.atMs, state.gaps) ||
+        this.inThresholdGap(state.playback.atMs),
+      fraction: endMs > startMs
+        ? (state.playback.atMs - startMs) / (endMs - startMs) : 1,
+    };
+  }
+
+  /** 当前回放时刻的真实采样点（<= atMs 的最后采样，不插值）。 */
+  private sampleAt(atMs: number): TrackPosition | null {
+    const state = this.trackState;
+    if (!state) return null;
+    let current: TrackPosition | null = null;
+    for (const point of state.points) {
+      if (Date.parse(point.at) <= atMs) current = point;
+      else break;
+    }
+    return current ?? state.points[0] ?? null;
+  }
+
+  private inThresholdGap(atMs: number): boolean {
+    const state = this.trackState;
+    if (!state || state.gapSeconds === undefined) return false;
+    const segments = splitTrackSegments(state.points, {
+      gaps: state.gaps, gapSeconds: state.gapSeconds,
+    });
+    for (let i = 0; i + 1 < segments.length; i++) {
+      const from = Date.parse(segments[i][segments[i].length - 1].at);
+      const to = Date.parse(segments[i + 1][0].at);
+      if (atMs > from && atMs < to) return true;
+    }
+    return false;
+  }
+
+  private tickPlayback(): void {
+    const state = this.trackState;
+    if (!state || !state.playback.playing) return;
+    const now = performance.now();
+    const elapsed = now - state.playback.lastTickMs;
+    state.playback.lastTickMs = now;
+    const endMs = Date.parse(state.points[state.points.length - 1].at);
+    state.playback.atMs = Math.min(
+      endMs, state.playback.atMs + elapsed * state.playback.speed);
+    this.updateTrackMarker();
+    const sample = this.sampleAt(state.playback.atMs);
+    if (sample && sample.at !== state.playback.lastSampleAt) {
+      state.playback.lastSampleAt = sample.at;
+      this.emitPlayback();
+    }
+    if (state.playback.atMs >= endMs) {
+      this.pauseTrack();
+      this.emitPlayback();
+    }
+  }
+
+  private emitPlayback(): void {
+    const playback = this.getTrackPlaybackState();
+    if (!playback.trackId || !playback.at) return;
+    void this.bus.emit("track:playback", {
+      trackId: playback.trackId,
+      at: playback.at,
+      lngLat: playback.lngLat ?? undefined,
+      playing: playback.playing,
+      speed: playback.speed,
+      inGap: playback.inGap,
+    });
+  }
+
+  private updateTrackMarker(): void {
+    const state = this.trackState;
+    if (!state) return;
+    const sample = this.sampleAt(state.playback.atMs);
+    if (!sample) return;
+    if (!state.marker) {
+      const el = document.createElement("div");
+      el.className = "atlas-track-marker";
+      el.setAttribute("aria-label", "轨迹当前位置（真实采样点）");
+      state.marker = new maplibregl.Marker({ element: el })
+        .setLngLat(sample.lngLat as [number, number])
+        .addTo(this.map);
+    } else {
+      state.marker.setLngLat(sample.lngLat as [number, number]);
+    }
+    const inGap = isInTrackGap(state.playback.atMs, state.gaps) ||
+      this.inThresholdGap(state.playback.atMs);
+    state.marker.getElement().classList.toggle("atlas-track-gap", inGap);
+    state.marker.getElement().title = inGap
+      ? `采样中断（gap）：标记停留在上一真实采样 ${sample.at}，不插值`
+      : `真实采样 ${sample.at}`;
+    if (state.playback.follow) {
+      this.map.easeTo({
+        center: sample.lngLat as [number, number], duration: 300,
+      });
+    }
+  }
+
+  // ---------- 第 2 期：富资源 ----------
+  /**
+   * 注册富资源类别（真实调后端）：传类别对象，或第 0 期桩签名
+   * registerCategory(categoryId, schema) 的兼容形态。
+   */
+  async registerResourceCategory(
+    input: CreateResourceCategoryInput | string,
+    schema?: unknown,
+  ): Promise<ResourceCategory> {
+    const body: CreateResourceCategoryInput = typeof input === "string"
+      ? categoryInputFromSchema(input, schema)
+      : input;
+    const category = await this.client.registerResourceCategory(body);
+    this.resourceCategories.set(category.id, category);
+    return category;
+  }
+
+  /** 第 0 期桩名兼容：registerCategory(category, schema)。 */
+  registerCategory(
+    category: string, schema: unknown,
+  ): Promise<ResourceCategory> {
+    return this.registerResourceCategory(category, schema);
+  }
+
+  /** 拉取已注册类别清单（详情卡/筛选/图标口径来源）。 */
+  async loadResourceCategories(): Promise<ResourceCategory[]> {
+    const categories = await this.client.listResourceCategories();
+    this.resourceCategories = new Map(categories.map((c) => [c.id, c]));
+    this.refreshResourceOverlay();
+    return categories;
+  }
+
+  getResourceCategories(): ResourceCategory[] {
+    return [...this.resourceCategories.values()];
+  }
+
+  /**
+   * 按条件拉取资源并渲染分类图层（颜色/图标按类别）。
+   * 类别未加载时先拉类别清单，保证图标/详情口径完整。
+   */
+  async loadResources(
+    query: ListResourcesQuery = {},
+  ): Promise<LoadResourcesResult> {
+    if (this.resourceCategories.size === 0) {
+      await this.loadResourceCategories();
+    }
+    const resources = await this.client.listResources(query);
+    return this.showResources(resources);
+  }
+
+  /** 以已有资源数据渲染（本地筛选状态保留）。 */
+  showResources(resources: readonly Resource[]): LoadResourcesResult {
+    this.resources = [...resources];
+    const result = this.refreshResourceOverlay();
+    void this.bus.emit("resource:load", {
+      categoryId: this.resourceFilter.categoryId, count: result.count,
+    });
+    return result;
+  }
+
+  /**
+   * 本地筛选已加载资源（类别/关键词/属性），不重新请求后端；
+   * 后端筛选走 loadResources({category,q,props})。
+   */
+  filterResources(filter: {
+    categoryId?: string; q?: string;
+    props?: Record<string, string | number | boolean>;
+  } = {}): LoadResourcesResult {
+    this.resourceFilter = { ...filter };
+    return this.refreshResourceOverlay();
+  }
+
+  /** 类别显隐（本地，不影响筛选条件）。 */
+  setResourceCategoryVisibility(categoryId: string, visible: boolean): void {
+    if (visible) this.hiddenResourceCategories.delete(categoryId);
+    else this.hiddenResourceCategories.add(categoryId);
+    this.refreshResourceOverlay();
+  }
+
+  getResources(): Resource[] {
+    return [...this.resources];
+  }
+
+  /** 详情卡数据：按类别 fields/detailCard 顺序组装，缺值明示为空。 */
+  getResourceDetail(resourceId: string): ResourceDetail | null {
+    const resource = this.resources.find((r) => r.id === resourceId);
+    if (!resource) return null;
+    const category = this.resourceCategories.get(resource.categoryId);
+    const fieldNames = category?.detailCard?.fields ??
+      category?.fields?.map((f) => f.name) ??
+      Object.keys(resource.properties ?? {});
+    const labels = new Map(
+      (category?.fields ?? []).map((f) => [f.name, f.label ?? f.name]));
+    return {
+      resource,
+      category,
+      rows: fieldNames.map((name) => ({
+        name,
+        label: labels.get(name) ?? name,
+        value: resource.properties?.[name] ?? null,
+      })),
+    };
+  }
+
+  clearResources(): void {
+    this.resources = [];
+    this.resourceFilter = {};
+    this.refreshResourceOverlay();
+  }
+
+  private refreshResourceOverlay(): LoadResourcesResult {
+    const visible = filterResourcesLocal(this.resources, this.resourceFilter)
+      .filter((r) => !this.hiddenResourceCategories.has(r.categoryId));
+    const { collection, skippedIds } = resourcesToGeoJSON(
+      visible, this.resourceCategories);
+    this.setOverlay(RESOURCE_SOURCE_ID, collection,
+      { fillOpacity: 0.2, lineWidth: 2, circleRadius: 9 });
+    // 图标标记（HTML，不依赖 glyphs/sprite）：类别色底 + 图标文本
+    const wanted = new Set<string>();
+    let markersTruncated = false;
+    for (const resource of visible) {
+      if (wanted.size >= RESOURCE_MARKER_LIMIT) {
+        markersTruncated = true;
+        break;
+      }
+      const lngLat = resourcePositionLngLat(resource.position);
+      if (!lngLat) continue;
+      wanted.add(resource.id);
+      const category = this.resourceCategories.get(resource.categoryId);
+      const existing = this.resourceMarkers.get(resource.id);
+      if (existing) {
+        existing.setLngLat(lngLat as [number, number]);
+        continue;
+      }
+      const el = document.createElement("div");
+      el.className = "atlas-resource-marker";
+      el.dataset.resourceId = resource.id;
+      el.dataset.categoryId = resource.categoryId;
+      el.setAttribute("role", "button");
+      el.setAttribute("aria-label", resource.name);
+      el.title = resource.name;
+      el.style.background = categoryColor(resource.categoryId);
+      el.textContent = categoryIconText(category, resource.categoryId);
+      el.addEventListener("click", (domEvent) => {
+        domEvent.stopPropagation();
+        const current = this.resources.find((r) => r.id === resource.id);
+        if (!current) return;
+        const pos = resourcePositionLngLat(current.position) ?? lngLat;
+        void this.bus.emit("resource:click", {
+          resource: current, categoryId: current.categoryId, lngLat: pos,
+        });
+        void this.emitWithSelection("feature:click", {
+          lngLat: pos,
+          features: [{
+            id: current.id, type: "resource", label: current.name,
+            layerId: RESOURCE_SOURCE_ID, geometryType: "Point",
+            lngLat: pos,
+            properties: {
+              ...(current.properties ?? {}),
+              name: current.name, categoryId: current.categoryId,
+            },
+          }],
+        });
+      });
+      const marker = new maplibregl.Marker({ element: el })
+        .setLngLat(lngLat as [number, number])
+        .addTo(this.map);
+      this.resourceMarkers.set(resource.id, marker);
+    }
+    for (const [id, marker] of this.resourceMarkers) {
+      if (!wanted.has(id)) {
+        marker.remove();
+        this.resourceMarkers.delete(id);
+      }
+    }
+    return {
+      count: collection.features.length,
+      skippedIds,
+      markerCount: wanted.size,
+      markersTruncated,
+    };
+  }
+
+  // ---------- 第 2 期叠加层渲染 ----------
+  private setOverlay(
+    sourceId: string,
+    data: AtlasFeatureCollection,
+    style: Omit<OverlayState, "data">,
+  ): void {
+    this.overlays.set(sourceId, { data, ...style });
+    if (this.styleReady) this.renderOverlay(sourceId);
+  }
+
+  private renderAllOverlays(): void {
+    for (const sourceId of this.overlays.keys()) this.renderOverlay(sourceId);
+  }
+
+  private renderOverlay(sourceId: string): void {
+    if (this.destroyed) return;
+    const state = this.overlays.get(sourceId);
+    if (!state) return;
+    const ids = overlayLayerIds(sourceId);
+    const existing = this.map.getSource(sourceId) as
+      | maplibregl.GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(state.data as never);
+      return;
+    }
+    this.map.addSource(sourceId, {
+      type: "geojson", data: state.data as never,
+    });
+    const color = ["coalesce", ["get", "__atlasColor"], "#2563eb"];
+    this.map.addLayer({
+      id: ids.fill, type: "fill", source: sourceId,
+      filter: ["in", ["geometry-type"],
+        ["literal", ["Polygon", "MultiPolygon"]]],
+      paint: {
+        "fill-color": color,
+        "fill-opacity": state.fillOpacity,
+      },
+    } as never);
+    this.map.addLayer({
+      id: ids.line, type: "line", source: sourceId,
+      layout: { "line-cap": "round", "line-join": "round" },
+      filter: ["in", ["geometry-type"], ["literal",
+        ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]],
+      paint: {
+        "line-color": color,
+        "line-width": state.lineWidth,
+        "line-opacity": 0.95,
+      },
+    } as never);
+    this.map.addLayer({
+      id: ids.circle, type: "circle", source: sourceId,
+      filter: ["in", ["geometry-type"],
+        ["literal", ["Point", "MultiPoint"]]],
+      paint: {
+        "circle-color": color,
+        "circle-radius": state.circleRadius,
+        "circle-opacity": 0.9,
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 1.5,
+      },
+    } as never);
+    for (const id of Object.values(ids)) this.bindHoverCursor(id);
+  }
+
   /** 第 1/3 期：DEM 地形开关（场景配置驱动）。 */
   setTerrain(_enabled: boolean, _exaggeration?: number): never {
     throw new NotImplementedError("DEM 地形", "第 1/3 期");
@@ -740,6 +1736,14 @@ export class AtlasMap {
     }
     for (const agg of this.aggregates.values()) {
       ids.push(aggregateRenderLayerIds(agg.layerId).circle);
+    }
+    // 第 2 期叠加层可点选（资源/围栏/拓扑/轨迹）
+    for (const sourceId of [
+      RESOURCE_SOURCE_ID, GEOFENCE_SOURCE_ID,
+      TOPOLOGY_SOURCE_ID, TRACK_SOURCE_ID,
+    ]) {
+      const overlayIds = overlayLayerIds(sourceId);
+      ids.push(overlayIds.fill, overlayIds.line, overlayIds.circle);
     }
     return ids.filter((id) => this.map.getLayer(id));
   }
@@ -1132,17 +2136,30 @@ export class AtlasMap {
     const {
       __atlasId, __atlasType, __atlasLabel, __atlasLayerId,
       __atlasFeatureId, __atlasSnapshotId, __atlasSnapshotVersion,
-      __atlasAggregate, ...rest
+      __atlasAggregate, __atlasKind, __atlasColor, __atlasIcon,
+      __atlasResourceId, __atlasCategoryId, __atlasGeofenceId,
+      __atlasTrackId, __atlasOperation, ...rest
     } = props;
-    void __atlasId;
+    void __atlasId; void __atlasColor; void __atlasIcon;
     const isLayerFeature = typeof __atlasLayerId === "string";
+    const kind = typeof __atlasKind === "string" ? __atlasKind : undefined;
+    const kindId = kind === "resource" ? __atlasResourceId
+      : kind === "geofence" ? __atlasGeofenceId
+      : kind === "track" || kind === "track-point" ? __atlasTrackId
+      : undefined;
     return {
-      id: isLayerFeature ? String(__atlasFeatureId ?? id) : id,
+      id: isLayerFeature ? String(__atlasFeatureId ?? id)
+        : kindId !== undefined ? String(kindId) : id,
       type: __atlasAggregate
         ? "aggregate"
-        : String(__atlasType ?? feature.geometry?.type ?? "feature"),
+        : kind ?? String(__atlasType ?? feature.geometry?.type ?? "feature"),
       label: typeof __atlasLabel === "string" && __atlasLabel ? __atlasLabel : undefined,
-      layerId: isLayerFeature ? String(__atlasLayerId) : feature.layer?.id,
+      layerId: isLayerFeature ? String(__atlasLayerId)
+        : kind === "resource" ? RESOURCE_SOURCE_ID
+        : kind === "geofence" ? GEOFENCE_SOURCE_ID
+        : kind === "topology" ? TOPOLOGY_SOURCE_ID
+        : kind === "track" || kind === "track-point" ? TRACK_SOURCE_ID
+        : feature.layer?.id,
       snapshotId: typeof __atlasSnapshotId === "string" ? __atlasSnapshotId : undefined,
       snapshotVersion: (typeof __atlasSnapshotVersion === "number" ||
         typeof __atlasSnapshotVersion === "string")
@@ -1240,6 +2257,26 @@ export class AtlasMap {
   }
 }
 
+/** registerCategory(id, schema) 兼容形态 -> 类别注册入参。 */
+function categoryInputFromSchema(
+  categoryId: string, schema: unknown,
+): CreateResourceCategoryInput {
+  const rec = (schema && typeof schema === "object")
+    ? schema as Record<string, unknown> : {};
+  return {
+    id: categoryId,
+    name: typeof rec.name === "string" && rec.name ? rec.name : categoryId,
+    fields: Array.isArray(rec.fields)
+      ? rec.fields as CreateResourceCategoryInput["fields"] : [],
+    icon: typeof rec.icon === "string" ? rec.icon : undefined,
+    detailCard: (rec.detailCard && typeof rec.detailCard === "object")
+      ? rec.detailCard as CreateResourceCategoryInput["detailCard"]
+      : undefined,
+    filters: (rec.filters && typeof rec.filters === "object")
+      ? rec.filters as CreateResourceCategoryInput["filters"] : undefined,
+  };
+}
+
 function dedupeFeatures(features: SelectedFeature[]): SelectedFeature[] {
   const seen = new Set<string>();
   return features.filter((f) => {
@@ -1258,4 +2295,7 @@ export const ATLAS_MAP_CSS = `
 .atlas-marker-selected .atlas-marker-pin{background:#f59e0b!important;outline:2px solid #b45309}
 .atlas-marker-selected .atlas-marker-label{background:#fef3c7;font-weight:600}
 .atlas-boxselect{position:absolute;border:1.5px dashed #2563eb;background:rgba(37,99,235,.14);pointer-events:none;z-index:5}
+.atlas-track-marker{width:18px;height:18px;border-radius:50%;background:#dc2626;border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5)}
+.atlas-track-marker.atlas-track-gap{background:#fff;border-color:#dc2626;opacity:.75}
+.atlas-resource-marker{display:flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 4px;border-radius:12px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);color:#fff;font-size:12px;font-weight:600;cursor:pointer;line-height:1}
 `;

@@ -48,9 +48,13 @@ try {
   if (pub.status !== 201) fail(`publish failed ${pub.status}`);
   console.log("phase-1 layer/feature/publish ok");
 
-  const stub = await fetch(`http://127.0.0.1:${PORT}/api/v1/topology/contains`, { method: "POST", headers: auth, body: "{}" });
-  if (stub.status !== 501) fail(`phase-2 topology stub expected 501, got ${stub.status}`);
-  console.log("phase-2 stub 501 explicit ok");
+  const poly = { type: "Polygon", coordinates: [[[121.49, 31.23], [121.51, 31.23], [121.51, 31.25], [121.49, 31.25], [121.49, 31.23]]] };
+  const topo = await fetch(`http://127.0.0.1:${PORT}/api/v1/topology/contains`, { method: "POST", headers: auth, body: JSON.stringify({ a: poly, b: { type: "Point", coordinates: [121.5, 31.24] } }) });
+  const topoBody = await topo.json();
+  if (!topo.ok || topoBody.data?.result !== true) fail(`phase-2 topology contains failed ${topo.status}: ${JSON.stringify(topoBody).slice(0, 300)}`);
+  const tpl = await fetch(`http://127.0.0.1:${PORT}/api/v1/resource-categories/templates`, { headers: auth });
+  if (!tpl.ok) fail(`phase-2 resource templates expected 200, got ${tpl.status}`);
+  console.log("phase-2 topology/resource templates ok");
 
   const { readdirSync } = await import("node:fs");
   for (const app of ["apps/demo/dist", "apps/editor/dist"]) {

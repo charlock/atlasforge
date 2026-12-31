@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './errors.mjs';
 import { aggregateFeatures, finalizeClusterSummaries, geometryBbox } from './geo.mjs';
+import { installPhase2Memory, installPhase2Pg } from './store-phase2.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const MIGRATIONS_DIR = path.resolve(here, '..', 'migrations');
@@ -88,6 +89,16 @@ export class MemoryStore {
   scenes = new Map(); // `${tenantId}:${id}` -> scene row
   iconGroups = new Map(); // id -> group row (with tenantId)
   iconGroupItems = new Map(); // groupId -> Set<assetId>
+  // Phase 2 (methods in store-phase2.mjs, same semantics as PgStore).
+  roadNetworks = new Map(); // `${tenantId}:${id}` -> network row (nodes+edges)
+  geofences = new Map(); // `${tenantId}:${id}` -> geofence row
+  geofenceStates = new Map(); // `${tenantId}:${trackId}:${geofenceId}` -> state
+  tracks = new Map(); // `${tenantId}:${id}` -> track row
+  trackPoints = []; // real reported samples, insertion order
+  events = []; // geofence enter/exit/uncertain, insertion order
+  eventSeq = 0;
+  resourceCategories = new Map(); // `${tenantId}:${id}` -> category row
+  resources = new Map(); // `${tenantId}:${id}` -> resource row
 
   async init() {}
 
@@ -778,6 +789,11 @@ export class PgStore {
     } finally {
       client.release();
     }
+  }
+
+  /** Tenant-scoped transaction for store-phase2.mjs (see #tx). */
+  async withTenantTx(tenantId, fn) {
+    return this.#tx(tenantId, fn);
   }
 
   async recordAsset(asset) {
@@ -1478,6 +1494,11 @@ function mapKey(row, tenantSlug, tenantStatus) {
     createdAt: row.created_at,
   };
 }
+
+// Phase-2 methods (topology/road networks/geofences/tracks/events/
+// resources) live in store-phase2.mjs and are installed on both stores.
+installPhase2Memory(MemoryStore);
+installPhase2Pg(PgStore);
 
 export function createStore(config) {
   return config.databaseUrl ? new PgStore(config.databaseUrl) : new MemoryStore();

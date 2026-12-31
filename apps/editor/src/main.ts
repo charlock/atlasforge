@@ -10,7 +10,9 @@ import { AtlasMap, ATLAS_MAP_CSS } from "@atlasforge/web";
 import {
   AtlasApiError, AtlasClient, layerSchemaFields,
   type AssetRecord, type AtlasFeature, type GeoJSONGeometry,
-  type Layer, type LayerGeometryType, type LngLat, type SnapshotMeta,
+  type Layer, type LayerGeometryType, type LngLat,
+  type Resource, type ResourceCategory, type ResourceCategoryTemplate,
+  type SnapshotMeta,
 } from "@atlasforge/core";
 
 declare const __ATLAS_WORKER_FILE__: string;
@@ -78,7 +80,15 @@ let selectedAssetId: string | null = null;
 let previewSnapshotId: string | null = null;
 let aggregateOn = false;
 
-type DrawMode = "select" | "point" | "line" | "polygon" | "place-asset";
+type DrawMode =
+  | "select" | "point" | "line" | "polygon" | "place-asset" | "pick-resource";
+
+// 富资源（第 2 期）状态
+let resTemplates: ResourceCategoryTemplate[] = [];
+let resCategories: ResourceCategory[] = [];
+let selectedTemplateId: string | null = null;
+let resResources: Resource[] = [];
+let resPickedPosition: LngLat | null = null;
 let drawMode: DrawMode = "select";
 let draftVertices: LngLat[] = [];
 let vertexMarkers: maplibregl.Marker[] = [];
@@ -837,6 +847,269 @@ async function importLayer(file: File): Promise<void> {
   }
 }
 
+// ---------- 富资源分类管理（第 2 期） ----------
+function setResNote(message: string): void {
+  $("res-note").textContent = message;
+}
+
+function renderResTemplates(): void {
+  const list = $("res-template-list");
+  list.innerHTML = resTemplates.length === 0
+    ? `<li><span>暂无模板（刷新或检查 key/scope）</span></li>`
+    : resTemplates.map((t) => `
+      <li data-template-id="${escapeHtml(t.id)}"
+          class="${t.id === selectedTemplateId ? "selected" : ""}">
+        <span>${escapeHtml(t.name)} <span class="meta">${escapeHtml(t.id)} · 字段 ${(t.fields ?? []).length}</span></span>
+        <span class="badge">模板</span>
+      </li>`).join("");
+  list.querySelectorAll<HTMLLIElement>("li[data-template-id]")
+    .forEach((li) => li.addEventListener("click", () => {
+      selectedTemplateId = li.dataset.templateId!;
+      renderResTemplates();
+    }));
+}
+
+function renderResCategories(): void {
+  const list = $("res-category-list");
+  list.innerHTML = resCategories.length === 0
+    ? `<li><span>暂无已注册类别</span></li>`
+    : resCategories.map((c) => `
+      <li data-category-id="${escapeHtml(c.id)}">
+        <span>${escapeHtml(c.name)} <span class="meta">${escapeHtml(c.id)} · 字段 ${(c.fields ?? []).length}</span></span>
+        <span class="badge">已注册</span>
+      </li>`).join("");
+  const select = $("res-category-select") as HTMLSelectElement;
+  const previous = select.value;
+  select.innerHTML = resCategories.map((c) =>
+    `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}（${escapeHtml(c.id)}）</option>`,
+  ).join("");
+  if (resCategories.some((c) => c.id === previous)) select.value = previous;
+  const filterSelect = $("res-filter-category") as HTMLSelectElement;
+  const previousFilter = filterSelect.value;
+  filterSelect.innerHTML = `<option value="">全部类别</option>` +
+    resCategories.map((c) =>
+      `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`,
+    ).join("");
+  if (resCategories.some((c) => c.id === previousFilter)) {
+    filterSelect.value = previousFilter;
+  }
+  renderResFields();
+}
+
+function currentResCategory(): ResourceCategory | null {
+  const id = ($("res-category-select") as HTMLSelectElement).value;
+  return resCategories.find((c) => c.id === id) ?? null;
+}
+
+/** 按类别 fields 生成资源属性表单（必填标 *，类型决定输入框）。 */
+function renderResFields(): void {
+  const container = $("res-fields");
+  const category = currentResCategory();
+  if (!category) {
+    container.innerHTML =
+      `<p class="note">先注册并选择类别，再按字段填写资源属性。</p>`;
+    return;
+  }
+  const fields = category.fields ?? [];
+  container.innerHTML = fields.length === 0
+    ? `<p class="note">类别「${escapeHtml(category.name)}」无字段定义，仅名称与位置。</p>`
+    : fields.map((field) => `
+      <label class="fld">${escapeHtml(field.label ?? field.name)}${field.required ? " *" : ""}
+        <input type="${field.type === "number" || field.type === "integer" ? "number" : "text"}"
+          data-res-prop="${escapeHtml(field.name)}"
+          data-res-type="${escapeHtml(field.type ?? "string")}"
+          placeholder="${escapeHtml(field.name)}">
+      </label>`).join("");
+}
+
+function renderResList(): void {
+  const list = $("res-list");
+  list.innerHTML = resResources.length === 0
+    ? `<li><span>暂无资源（查询或新建）</span></li>`
+    : resResources.map((r) => `
+      <li data-resource-id="${escapeHtml(r.id)}">
+        <span>${escapeHtml(r.name)} <span class="meta">${escapeHtml(r.categoryId)}</span></span>
+        <button type="button" data-delete-resource="${escapeHtml(r.id)}">删除</button>
+      </li>`).join("");
+  list.querySelectorAll<HTMLButtonElement>("[data-delete-resource]")
+    .forEach((btn) => btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void deleteResource(btn.dataset.deleteResource!);
+    }));
+  list.querySelectorAll<HTMLLIElement>("li[data-resource-id]")
+    .forEach((li) => li.addEventListener("click", () => {
+      const resource = resResources.find(
+        (r) => r.id === li.dataset.resourceId);
+      if (resource) showResourceDetail(resource);
+    }));
+}
+
+function showResourceDetail(resource: Resource): void {
+  const detail = atlas.getResourceDetail(resource.id);
+  const rows = detail?.rows
+    .map((r) => `${r.label}=${r.value ?? "（空）"}`).join("；");
+  setResNote(`资源详情：${resource.name}（${resource.categoryId}）${rows ? ` ${rows}` : ""}`);
+  setStatus(`资源：${resource.name}（${resource.categoryId}）`);
+}
+
+async function refreshResTemplatesAndCategories(
+  quiet = false,
+): Promise<void> {
+  try {
+    resTemplates = await client.listResourceCategoryTemplates();
+    if (!selectedTemplateId && resTemplates.length > 0) {
+      selectedTemplateId = resTemplates[0].id;
+    }
+    resCategories = await atlas.loadResourceCategories();
+    renderResTemplates();
+    renderResCategories();
+    setResNote(`模板 ${resTemplates.length} 个、已注册类别 ${resCategories.length} 个。选中模板后注册，或注册自定义类别。`);
+    if (!quiet) {
+      setStatus(`富资源模板/类别已刷新：模板 ${resTemplates.length}、类别 ${resCategories.length}`);
+    }
+  } catch (error) {
+    setResNote(`刷新模板/类别失败：${describeError(error)}`);
+    if (!quiet) setStatus(`刷新模板/类别失败：${describeError(error)}`, true);
+  }
+}
+
+async function registerResTemplate(): Promise<void> {
+  const template = resTemplates.find((t) => t.id === selectedTemplateId);
+  if (!template) {
+    setStatus("先刷新并选中一个类别模板", true);
+    return;
+  }
+  try {
+    const category = await atlas.registerResourceCategory({
+      id: template.id, name: template.name,
+      fields: template.fields ?? [], icon: template.icon,
+      detailCard: template.detailCard, filters: template.filters,
+    });
+    setStatus(`类别已注册：${category.name}（${category.id}）`);
+    await refreshResTemplatesAndCategories(true);
+    ($("res-category-select") as HTMLSelectElement).value = category.id;
+    renderResFields();
+  } catch (error) {
+    if (error instanceof AtlasApiError && error.status === 409) {
+      setStatus(`类别 ${template.id} 已注册（409），复用现有类别`);
+      await refreshResTemplatesAndCategories(true);
+      ($("res-category-select") as HTMLSelectElement).value = template.id;
+      renderResFields();
+      return;
+    }
+    setStatus(`注册类别失败：${describeError(error)}`, true);
+    setResNote(`注册类别失败：${describeError(error)}`);
+  }
+}
+
+async function createResCategory(): Promise<void> {
+  const id = ($("res-custom-id") as HTMLInputElement).value.trim();
+  const name = ($("res-custom-name") as HTMLInputElement).value.trim();
+  if (!id || !name) {
+    setStatus("自定义类别需填写 id 与名称", true);
+    return;
+  }
+  try {
+    const category = await atlas.registerResourceCategory({
+      id, name, fields: [],
+    });
+    setStatus(`自定义类别已注册：${category.name}（${category.id}，无字段定义）`);
+    await refreshResTemplatesAndCategories(true);
+    ($("res-category-select") as HTMLSelectElement).value = category.id;
+    renderResFields();
+  } catch (error) {
+    setStatus(`注册自定义类别失败：${describeError(error)}`, true);
+    setResNote(`注册自定义类别失败：${describeError(error)}`);
+  }
+}
+
+function setResPickedPosition(lngLat: LngLat): void {
+  resPickedPosition = lngLat;
+  $("res-position").textContent =
+    `位置：[${lngLat[0].toFixed(6)}, ${lngLat[1].toFixed(6)}]（WGS84）`;
+}
+
+async function createResourceFromForm(): Promise<void> {
+  const category = currentResCategory();
+  if (!category) {
+    setStatus("先注册并选择资源类别", true);
+    return;
+  }
+  const name = ($("res-name") as HTMLInputElement).value.trim();
+  if (!name) {
+    setStatus("填写资源名称", true);
+    return;
+  }
+  if (!resPickedPosition) {
+    setStatus("先地图点选位置或用地图中心点", true);
+    return;
+  }
+  const properties: Record<string, unknown> = {};
+  const missing: string[] = [];
+  $("res-fields")
+    .querySelectorAll<HTMLInputElement>("[data-res-prop]")
+    .forEach((input) => {
+      const fieldName = input.dataset.resProp!;
+      const raw = input.value.trim();
+      const field = (category.fields ?? []).find((f) => f.name === fieldName);
+      if (raw === "") {
+        if (field?.required) missing.push(field.label ?? fieldName);
+        return;
+      }
+      properties[fieldName] = input.type === "number"
+        ? (Number.isFinite(Number(raw)) ? Number(raw) : raw)
+        : raw;
+    });
+  if (missing.length > 0) {
+    setStatus(`必填字段未填：${missing.join("、")}`, true);
+    return;
+  }
+  try {
+    const resource = await client.createResource({
+      categoryId: category.id, name,
+      position: resPickedPosition, properties,
+    });
+    setStatus(`资源已创建：${resource.name}（${resource.categoryId}，id=${resource.id}）`);
+    await listResourcesFromFilter(true);
+  } catch (error) {
+    setStatus(`创建资源失败：${describeError(error)}`, true);
+    setResNote(`创建资源失败：${describeError(error)}`);
+  }
+}
+
+async function listResourcesFromFilter(quiet = false): Promise<void> {
+  const category = ($("res-filter-category") as HTMLSelectElement).value;
+  const q = ($("res-filter-q") as HTMLInputElement).value.trim();
+  try {
+    if (resCategories.length === 0) {
+      resCategories = await atlas.loadResourceCategories();
+      renderResCategories();
+    }
+    resResources = await client.listResources({
+      category: category || undefined, q: q || undefined,
+    });
+    const shown = atlas.showResources(resResources);
+    renderResList();
+    setResNote(`资源查询：${resResources.length} 个，地图显示 ${shown.count} 个` +
+      `${shown.skippedIds.length ? `，跳过坏位置 ${shown.skippedIds.join(",")}` : ""}` +
+      "。点列表或地图图标看详情。");
+    if (!quiet) setStatus(`资源已查询：${resResources.length} 个`);
+  } catch (error) {
+    setResNote(`查询资源失败：${describeError(error)}`);
+    if (!quiet) setStatus(`查询资源失败：${describeError(error)}`, true);
+  }
+}
+
+async function deleteResource(resourceId: string): Promise<void> {
+  try {
+    await client.deleteResource(resourceId);
+    setStatus("资源已删除");
+    await listResourcesFromFilter(true);
+  } catch (error) {
+    setStatus(`删除资源失败：${describeError(error)}`, true);
+  }
+}
+
 // ---------- 绘制交互 ----------
 function updateDrawToolAvailability(): void {
   const kind = currentLayer?.geometryType ?? "mixed";
@@ -859,7 +1132,7 @@ function setDrawMode(mode: DrawMode): void {
   for (const [id, m] of [
     ["btn-mode-select", "select"], ["btn-draw-point", "point"],
     ["btn-draw-line", "line"], ["btn-draw-polygon", "polygon"],
-    ["btn-place-asset", "place-asset"],
+    ["btn-place-asset", "place-asset"], ["btn-res-pick", "pick-resource"],
   ] as const) {
     $(id).classList.toggle("active", m === mode);
   }
@@ -867,6 +1140,7 @@ function setDrawMode(mode: DrawMode): void {
   if (mode !== "select") {
     setStatus(mode === "place-asset"
       ? "点击地图摆放所选资产"
+      : mode === "pick-resource" ? "点击地图选资源位置"
       : mode === "point" ? "点击地图落点"
       : "点击逐个落点，双击或「完成绘制」收尾");
   }
@@ -904,6 +1178,12 @@ function finishDraft(): void {
 }
 
 function onMapClick(lngLat: LngLat, point: [number, number]): void {
+  if (drawMode === "pick-resource") {
+    setResPickedPosition(lngLat);
+    setDrawMode("select");
+    setStatus(`资源位置已选：[${lngLat[0].toFixed(6)}, ${lngLat[1].toFixed(6)}]`);
+    return;
+  }
   if (!currentLayer && drawMode !== "select") {
     setStatus("先选择或新建图层再绘制", true);
     return;
@@ -1023,6 +1303,7 @@ async function main(): Promise<void> {
         `${hit.snapshotVersion !== undefined ? `，快照 v${hit.snapshotVersion}` : ""}）`);
     }
   });
+  atlas.on("resource:click", ({ resource }) => showResourceDetail(resource));
 
   const state = await atlas.ready();
   ensureEditLayers();
@@ -1064,6 +1345,7 @@ async function main(): Promise<void> {
     setStatus(accessKey ? "密钥已保存到本机 localStorage，刷新图层/资产…" : "密钥已清除");
     void refreshLayers(true);
     void refreshAssets();
+    void refreshResTemplatesAndCategories(true);
   });
   $("btn-clear-key").addEventListener("click", () => {
     keyInput.value = "";
@@ -1119,6 +1401,28 @@ async function main(): Promise<void> {
     if (!selectedAssetId) { setStatus("先在资产列表选中一个资产", true); return; }
     setDrawMode("place-asset");
   });
+  // 富资源分类管理（第 2 期）
+  $("btn-res-refresh-templates").addEventListener("click",
+    () => void refreshResTemplatesAndCategories());
+  $("btn-res-register-template").addEventListener("click",
+    () => void registerResTemplate());
+  $("btn-res-create-category").addEventListener("click",
+    () => void createResCategory());
+  ($("res-category-select") as HTMLSelectElement)
+    .addEventListener("change", renderResFields);
+  $("btn-res-pick").addEventListener("click", () => setDrawMode("pick-resource"));
+  $("btn-res-center").addEventListener("click", () => {
+    const center = atlas.map.getCenter();
+    setResPickedPosition([center.lng, center.lat]);
+    setStatus(`资源位置已用地图中心点：[${center.lng.toFixed(6)}, ${center.lat.toFixed(6)}]`);
+  });
+  $("btn-res-create").addEventListener("click",
+    () => void createResourceFromForm());
+  $("btn-res-list").addEventListener("click",
+    () => void listResourcesFromFilter());
+  ($("res-filter-category") as HTMLSelectElement)
+    .addEventListener("change", () => void listResourcesFromFilter(true));
+
   $("btn-export").addEventListener("click", () => void exportLayer());
   ($("import-file") as HTMLInputElement).addEventListener("change", (event) => {
     const file = (event.target as HTMLInputElement).files?.[0];
@@ -1132,9 +1436,13 @@ async function main(): Promise<void> {
   renderPropertyForm();
   renderSnapshotList();
   renderAssetList();
+  renderResTemplates();
+  renderResCategories();
+  renderResList();
   if (accessKey) {
     await refreshLayers(true);
     await refreshAssets();
+    await refreshResTemplatesAndCategories(true);
   }
 }
 

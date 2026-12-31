@@ -5,7 +5,11 @@
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import { AtlasMap, ATLAS_MAP_CSS } from "@atlasforge/web";
-import { AtlasClient, type Scene, type SelectedFeature } from "@atlasforge/core";
+import {
+  AtlasApiError, AtlasClient, samplePropertiesForFields,
+  type AtlasFeature, type LngLat, type Scene, type SelectedFeature,
+  type TrackPosition,
+} from "@atlasforge/core";
 
 // 构建期注入的带内容哈希指纹的 Worker 文件名（防浏览器/CF 缓存旧版）
 declare const __ATLAS_WORKER_FILE__: string;
@@ -266,6 +270,368 @@ async function main(): Promise<void> {
     } catch (error) {
       log(`快照切换失败（明示）：${error instanceof Error ? error.message : String(error)}`);
     }
+  });
+
+  // ---------- 第 2 期演示 ----------
+  const p2LogEl = document.getElementById("p2-log")!;
+  let p2LogStarted = false;
+  const p2log = (message: string): void => {
+    if (!p2LogStarted) { p2LogEl.textContent = ""; p2LogStarted = true; }
+    const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    p2LogEl.textContent += `[${time}] ${message}\n`;
+    p2LogEl.scrollTop = p2LogEl.scrollHeight;
+    log(`[第2期] ${message}`);
+  };
+  const p2Error = (label: string, error: unknown): void => {
+    const detail = error instanceof AtlasApiError
+      ? `API ${error.status} ${error.code}：${error.message}` +
+        (error.status === 401 ? "（无 key 或 key 无效）"
+          : error.status === 403 ? "（scope 不足）" : "")
+      : error instanceof Error ? error.message : String(error);
+    p2log(`${label}失败（明示）：${detail}`);
+  };
+  const p2KeyInput = document.getElementById("p2-key") as HTMLInputElement;
+  p2KeyInput.value = layerKeyInput.value;
+  const applyP2Key = (): boolean => {
+    const key = p2KeyInput.value.trim();
+    layerKeyInput.value = key;
+    atlas.setAccessKey(key || undefined);
+    if (!key) {
+      p2log("未填 access_key：第 2 期接口默认拒绝，请先填写（需 topology:run 等 scope）");
+      return false;
+    }
+    return true;
+  };
+  p2KeyInput.addEventListener("change", () => { applyP2Key(); });
+
+  const coreZoneGeometry = {
+    type: "Polygon" as const,
+    coordinates: [[
+      [121.4970, 31.2410], [121.5035, 31.2400], [121.5040, 31.2335],
+      [121.5000, 31.2315], [121.4965, 31.2345], [121.4970, 31.2410],
+    ]],
+  };
+  const pearl: LngLat = [121.4998, 31.2397];
+
+  const runP2 = async (
+    btnId: string, label: string, fn: () => Promise<void>,
+  ): Promise<void> => {
+    const btn = document.getElementById(btnId) as HTMLButtonElement;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      await fn();
+    } catch (error) {
+      p2Error(label, error);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  // 拓扑：contains / buffer / nearest
+  document.getElementById("p2-topology-btn")!.addEventListener("click", () =>
+    void runP2("p2-topology-btn", "拓扑演示", async () => {
+      if (!applyP2Key()) return;
+      const contains = await atlas.queryTopologyContains(pearl, coreZoneGeometry);
+      p2log(`contains：东方明珠在核心区（示意）内 = ${contains.result}` +
+        `（engine=${contains.engine ?? "?"}${contains.note ? `，note=${contains.note}` : ""}）`);
+      const buffer = await atlas.topologyBuffer(
+        { a: pearl, distanceMeters: 300 });
+      p2log(`buffer：东方明珠 300m 缓冲已绘制（engine=${buffer.engine ?? "?"}` +
+        `${buffer.note ? `，note=${buffer.note}` : ""}）`);
+      const landmarks: AtlasFeature[] = demoScene.objects
+        .filter((o) => o.type === "marker")
+        .map((o) => ({
+          type: "Feature" as const,
+          id: o.id,
+          geometry: {
+            type: "Point",
+            coordinates: (o as { position: LngLat }).position,
+          },
+          properties: { name: o.label ?? o.id },
+        }));
+      const nearest = await atlas.topologyNearest({
+        point: [121.5010, 31.2365], features: landmarks, limit: 3,
+      });
+      const nearestText = nearest.result.features.map((f) =>
+        `${String(f.properties?.name ?? f.id)} ` +
+        `${Math.round(Number(f.properties?._distanceMeters ?? NaN))}m`,
+      ).join("、");
+      p2log(`nearest（自陆家嘴环路中心）：${nearestText || "无结果"}` +
+        `（engine=${nearest.engine ?? "?"}${nearest.note ? `，note=${nearest.note}` : ""}）`);
+    }));
+
+  // 路网导入（陆家嘴真实道路走向的少量 LineString，演示路网非导航数据）
+  // 节点坐标共享保证连通：环路 N1..N7 + 中心 C（世纪大道/银城中路/花园石桥路交汇近似）
+  const N1: LngLat = [121.4965, 31.2415];
+  const N2: LngLat = [121.5005, 31.2425];
+  const N3: LngLat = [121.5045, 31.2405];
+  const N4: LngLat = [121.5055, 31.2360];
+  const N5: LngLat = [121.5035, 31.2320];
+  const N6: LngLat = [121.4990, 31.2310];
+  const N7: LngLat = [121.4955, 31.2340];
+  const C: LngLat = [121.5010, 31.2365];
+  const roadLine = (name: string, coords: LngLat[]): AtlasFeature => ({
+    type: "Feature",
+    geometry: { type: "LineString", coordinates: coords },
+    properties: { name },
+  });
+  const demoRoadNetwork = {
+    type: "FeatureCollection" as const,
+    features: [
+      roadLine("陆家嘴环路（北段）", [N1, N2]),
+      roadLine("陆家嘴环路（东北段）", [N2, N3]),
+      roadLine("陆家嘴环路（东段）", [N3, N4]),
+      roadLine("陆家嘴环路（东南段）", [N4, N5]),
+      roadLine("陆家嘴环路（南段）", [N5, N6]),
+      roadLine("陆家嘴环路（西南段）", [N6, N7]),
+      roadLine("陆家嘴环路（西段）", [N7, N1]),
+      roadLine("世纪大道（演示段）", [[121.4940, 31.2390], C, N5]),
+      roadLine("银城中路（演示段）",
+        [[121.5020, 31.2418], C, [121.5028, 31.2318]]),
+      roadLine("花园石桥路（演示段）", [N7, [121.4985, 31.2355], C, N4]),
+    ],
+  };
+  document.getElementById("p2-route-btn")!.addEventListener("click", () =>
+    void runP2("p2-route-btn", "路网/路径演示", async () => {
+      if (!applyP2Key()) return;
+      const client = atlas.getClient();
+      const network = await client.createRoadNetwork({
+        name: `陆家嘴演示路网-${new Date().toISOString().slice(0, 19)}`,
+        source: "demo：陆家嘴真实道路走向少量 LineString，非导航数据",
+        geojson: demoRoadNetwork,
+      });
+      p2log(`路网已导入 id=${network.id}：边 ${network.edgeCount ?? "?"}、` +
+        `节点 ${network.nodeCount ?? "?"}、连通分量 ${network.componentCount ?? "?"}、` +
+        `孤立边 ${network.isolatedEdgeCount ?? "?"}（演示路网，非导航数据）`);
+      const route = await atlas.planRoute({
+        networkId: network.id,
+        from: [121.4968, 31.2412],
+        to: [121.5033, 31.2322],
+      });
+      p2log(`route：距离 ${route.distanceMeters !== undefined ? `${Math.round(route.distanceMeters)}m` : "?"}` +
+        `、时长 ${route.durationSeconds !== undefined ? `${Math.round(route.durationSeconds)}s` : "?"}` +
+        `（engine=${route.engine ?? "?"}${route.note ? `，note=${route.note}` : ""}）`);
+      const iso = await atlas.isochrone({
+        networkId: network.id, from: C, maxMinutes: 5,
+      });
+      p2log(`isochrone：中心 5 分钟可达边 ${iso.reachableEdgeCount ?? "?"} 条` +
+        `（engine=${iso.engine ?? "?"}${iso.note ? `，note=${iso.note}` : ""}）`);
+    }));
+
+  // 围栏 + 轨迹（轨迹穿越围栏产生进出事件，含一个 gap）
+  let p2GeofenceId = "";
+  let p2Subscribed = false;
+  const ensureGeofence = async (): Promise<string> => {
+    if (p2GeofenceId) return p2GeofenceId;
+    const client = atlas.getClient();
+    const fence = await client.createGeofence({
+      id: `demo-core-zone-${Date.now()}`,
+      name: "陆家嘴核心区围栏（演示）",
+      geometry: coreZoneGeometry,
+      hysteresisMeters: 10,
+      minDwellSeconds: 60,
+      enabled: true,
+    });
+    p2GeofenceId = fence.id;
+    p2log(`围栏已创建 id=${fence.id}（滞回 ${fence.hysteresisMeters ?? 10}m、` +
+      `最小停留 ${fence.minDwellSeconds ?? 60}s、enabled=${fence.enabled !== false}）`);
+    await atlas.loadGeofences();
+    return p2GeofenceId;
+  };
+  const subscribeP2Events = (): void => {
+    if (p2Subscribed) return;
+    p2Subscribed = true;
+    atlas.subscribeGeofenceEvents(undefined, (event) => {
+      p2log(`SSE 事件 kind=${event.kind ?? event.type ?? "?"}` +
+        ` geofence=${event.geofenceId ?? "-"} track=${event.trackId ?? "-"}` +
+        ` at=${event.at ?? "-"}${event.uncertain ? "（uncertain：gap 内无法判定）" : ""}`);
+    });
+    p2log("已订阅 SSE 事件流 /events/stream（围栏进出/停留/不确定实时推送）");
+  };
+  document.getElementById("p2-geofence-btn")!.addEventListener("click", () =>
+    void runP2("p2-geofence-btn", "围栏演示", async () => {
+      if (!applyP2Key()) return;
+      const geofenceId = await ensureGeofence();
+      subscribeP2Events();
+      const events = await atlas.getClient().listEvents({ geofenceId });
+      p2log(`围栏历史事件 ${events.length} 条` +
+        (events.length === 0
+          ? "（尚无轨迹穿越，点「上报轨迹」后产生进出事件）"
+          : `：${events.map((e) => `${e.kind ?? e.type}@${e.at ?? "?"}`).join("、")}`));
+    }));
+
+  const p2Seek = document.getElementById("p2-seek") as HTMLInputElement;
+  const p2Speed = document.getElementById("p2-speed") as HTMLSelectElement;
+  const p2Follow = document.getElementById("p2-follow") as HTMLInputElement;
+  document.getElementById("p2-track-btn")!.addEventListener("click", () =>
+    void runP2("p2-track-btn", "轨迹演示", async () => {
+      if (!applyP2Key()) return;
+      // 先建围栏再上报穿越轨迹，保证进出事件真实产生
+      await ensureGeofence();
+      subscribeP2Events();
+      const client = atlas.getClient();
+      const trackId = `demo-track-${Date.now()}`;
+      await client.createTrack({
+        id: trackId, name: "陆家嘴穿越演示轨迹", subjectId: "demo",
+      });
+      // 真实采样时刻：每 60s 一点，第 4→5 点间隔 420s 构成 gap
+      const startMs = Date.now() - 13 * 60 * 1000;
+      const offsetsSec = [0, 60, 120, 180, 600, 660, 720, 780];
+      const coords: LngLat[] = [
+        [121.4945, 31.2365], // 围栏外（西）
+        [121.4960, 31.2368], // 围栏外
+        [121.4985, 31.2370], // 进入围栏
+        [121.5005, 31.2368], // 围栏内
+        [121.5025, 31.2365], // gap 后仍在围栏内（gap 内进出不确定口径）
+        [121.5040, 31.2363], // 围栏边界附近
+        [121.5052, 31.2361], // 离开围栏（东）
+        [121.5062, 31.2360], // 围栏外
+      ];
+      const positions: TrackPosition[] = coords.map((lngLat, i) => ({
+        lngLat,
+        at: new Date(startMs + offsetsSec[i] * 1000).toISOString(),
+        accuracyMeters: 8,
+        source: "demo",
+      }));
+      const reported = await client.reportPositions({ trackId, positions });
+      p2log(`轨迹 ${trackId} 上报：accepted=${reported.accepted}、` +
+        `事件 ${reported.events.length} 条` +
+        (reported.events.length
+          ? `（${reported.events.map((e) => e.kind ?? e.type).join("、")}）` : "") +
+        `、gap ${reported.gaps.length} 段` +
+        (reported.gaps.length
+          ? `（${reported.gaps.map((g) => `${g.gapSeconds ?? "?"}s`).join("、")}）` : ""));
+      const shown = await atlas.showTrack(trackId, {
+        gapSeconds: 120, follow: p2Follow.checked,
+      });
+      p2log(`轨迹已渲染：采样点 ${shown.pointCount}、分段 ${shown.segmentCount}` +
+        `（gap 处断开不插值）、gap ${shown.gapCount} 段。点「回放播放」按采样时刻回放`);
+      p2Seek.value = "0";
+      atlas.seekTrackFraction(0);
+      const events = await client.getTrackEvents(trackId);
+      p2log(`轨迹事件列表 ${events.length} 条：` +
+        (events.map((e) =>
+          `${e.kind ?? e.type}@${e.at ?? "?"}${e.uncertain ? "(uncertain)" : ""}`,
+        ).join("、") || "无"));
+    }));
+
+  document.getElementById("p2-play-btn")!.addEventListener("click", () => {
+    try {
+      atlas.playTrack({
+        speed: Number(p2Speed.value) || 60, follow: p2Follow.checked,
+      });
+      p2log(`回放播放 ${p2Speed.value}×（按采样时刻推进，gap 内标记停留不插值）`);
+    } catch (error) {
+      p2Error("回放播放", error);
+    }
+  });
+  document.getElementById("p2-pause-btn")!.addEventListener("click", () => {
+    atlas.pauseTrack();
+    const state = atlas.getTrackPlaybackState();
+    p2log(`回放暂停于 ${state.at ?? "-"}（进度 ${Math.round(state.fraction * 100)}%）`);
+  });
+  p2Seek.addEventListener("input", () => {
+    try {
+      atlas.seekTrackFraction(Number(p2Seek.value) / 1000);
+    } catch (error) {
+      p2Error("回放 seek", error);
+    }
+  });
+  p2Speed.addEventListener("change", () => {
+    atlas.setTrackSpeed(Number(p2Speed.value) || 60);
+  });
+  p2Follow.addEventListener("change", () => {
+    atlas.setTrackFollow(p2Follow.checked);
+  });
+  atlas.on("track:playback", (p) => {
+    p2Seek.value = String(Math.round(
+      atlas.getTrackPlaybackState().fraction * 1000));
+    if (p.inGap) p2log(`回放进入 gap（${p.at}）：标记停留在上一真实采样，不插值`);
+  });
+  atlas.on("geofence:enter", (p) =>
+    p2log(`围栏进入：${p.geofenceId} track=${p.trackId} at=${p.at}`));
+  atlas.on("geofence:exit", (p) =>
+    p2log(`围栏离开：${p.geofenceId} track=${p.trackId} at=${p.at}`));
+  atlas.on("geofence:dwell", (p) =>
+    p2log(`围栏停留：${p.geofenceId} track=${p.trackId} dwell=${p.dwellSeconds ?? "?"}s`));
+  atlas.on("geofence:uncertain", (p) =>
+    p2log(`围栏不确定（gap 内无法判定）：track=${p.trackId} at=${p.at}`));
+
+  // 富资源：模板注册酒店/景点 + 建资源 + 分类筛选
+  document.getElementById("p2-resource-btn")!.addEventListener("click", () =>
+    void runP2("p2-resource-btn", "富资源演示", async () => {
+      if (!applyP2Key()) return;
+      const client = atlas.getClient();
+      const templates = await client.listResourceCategoryTemplates();
+      p2log(`类别模板 ${templates.length} 个：${templates.map((t) => `${t.id}(${t.name})`).join("、") || "无"}`);
+      const wanted = ["hotel", "scenic"];
+      for (const categoryId of wanted) {
+        const template = templates.find((t) => t.id === categoryId);
+        if (!template) {
+          p2log(`模板 ${categoryId} 不存在（明示跳过注册）`);
+          continue;
+        }
+        try {
+          const category = await atlas.registerResourceCategory({
+            id: template.id, name: template.name,
+            fields: template.fields ?? [], icon: template.icon,
+            detailCard: template.detailCard, filters: template.filters,
+          });
+          p2log(`类别已注册：${category.id}（${category.name}，字段 ${(category.fields ?? []).length} 个）`);
+        } catch (error) {
+          if (error instanceof AtlasApiError && error.status === 409) {
+            p2log(`类别 ${categoryId} 已注册（409），复用现有类别`);
+          } else {
+            throw error;
+          }
+        }
+      }
+      await atlas.loadResourceCategories();
+      const categories = new Map(
+        atlas.getResourceCategories().map((c) => [c.id, c]));
+      const stamp = new Date().toISOString().slice(11, 19);
+      const seeds: { categoryId: string; name: string; position: LngLat }[] = [
+        { categoryId: "hotel", name: `上海柏悦酒店（演示 ${stamp}）`,
+          position: [121.5012, 31.2344] },
+        { categoryId: "hotel", name: `上海浦东丽思卡尔顿（演示 ${stamp}）`,
+          position: [121.4990, 31.2378] },
+        { categoryId: "scenic", name: `东方明珠广播电视塔（演示 ${stamp}）`,
+          position: pearl },
+        { categoryId: "scenic", name: `上海中心大厦观光厅（演示 ${stamp}）`,
+          position: [121.5016, 31.2335] },
+      ];
+      for (const seed of seeds) {
+        const category = categories.get(seed.categoryId);
+        if (!category) {
+          p2log(`类别 ${seed.categoryId} 未注册，跳过建资源 ${seed.name}`);
+          continue;
+        }
+        const resource = await client.createResource({
+          categoryId: seed.categoryId,
+          name: seed.name,
+          position: seed.position,
+          properties: samplePropertiesForFields(category.fields, seed.name),
+        });
+        p2log(`资源已创建：${resource.name}（${resource.categoryId}，id=${resource.id}）`);
+      }
+      const loaded = await atlas.loadResources({});
+      p2log(`资源图层已加载 ${loaded.count} 个（图标标记 ${loaded.markerCount} 个` +
+        `${loaded.skippedIds.length ? `，跳过坏位置 ${loaded.skippedIds.join(",")}` : ""}）；` +
+        "用右侧下拉按类别筛选，点图标看详情");
+    }));
+  document.getElementById("p2-resource-filter")!
+    .addEventListener("change", (event) => {
+      const categoryId = (event.target as HTMLSelectElement).value;
+      const result = atlas.filterResources(
+        categoryId ? { categoryId } : {});
+      p2log(`资源筛选：${categoryId || "全部类别"} 显示 ${result.count} 个`);
+    });
+  atlas.on("resource:click", ({ resource, categoryId }) => {
+    const detail = atlas.getResourceDetail(resource.id);
+    const rows = detail?.rows
+      .map((r) => `${r.label}=${r.value ?? "（空）"}`).join("；");
+    p2log(`资源详情：${resource.name}（${categoryId}）${rows ? ` ${rows}` : ""}`);
   });
 
   document.getElementById("btn-api")!.addEventListener("click", async () => {

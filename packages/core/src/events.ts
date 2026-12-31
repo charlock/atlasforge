@@ -5,6 +5,7 @@
  * 后端事件（围栏、轨迹，第 2 期）经 WS/SSE 进入同一总线。
  */
 import type { BBox, LngLat } from "./geometry.js";
+import type { Resource, ServerEvent } from "./phase2.js";
 import type { Scene } from "./scene.js";
 
 /** 点选/框选命中的统一要素结构，含来源（设计第 10 章查询结果统一结构）。 */
@@ -84,10 +85,50 @@ export interface AtlasEventMap {
   "layer:remove": { layerId: string };
   "snapshot:change": SnapshotChangePayload;
   "aggregate:load": AggregateLoadPayload;
-  // 以下为第 2 期后端推送事件，先在协议层定名定型，运行时由实时通道喂入
-  "geofence:enter": { geofenceId: string; trackId: string; lngLat: LngLat; at: string };
-  "geofence:exit": { geofenceId: string; trackId: string; lngLat: LngLat; at: string };
-  "track:update": { trackId: string; lngLat: LngLat; at: string };
+  // 第 2 期后端推送事件（SSE /events/stream 喂入同一总线）
+  "geofence:enter": GeofenceEventPayload;
+  "geofence:exit": GeofenceEventPayload;
+  /** 停留达到 minDwellSeconds。 */
+  "geofence:dwell": GeofenceEventPayload & { dwellSeconds?: number };
+  /**
+   * gap 期间进出无法判定（采样中断跨越围栏边界）：
+   * 明示不确定，不冒充 enter/exit 结论。
+   */
+  "geofence:uncertain": {
+    geofenceId?: string; trackId: string;
+    lngLat?: LngLat; at: string; reason?: string; event?: ServerEvent;
+  };
+  "track:update": {
+    trackId: string; lngLat: LngLat; at: string;
+    accuracyMeters?: number; source?: string;
+  };
+  /** 相邻真实采样间隔过大（gap），渲染断开不插值。 */
+  "track:gap": {
+    trackId: string; fromAt: string; toAt: string; gapSeconds?: number;
+  };
+  /** 回放状态变化（按采样时刻推进，gap 内 inGap=true 不插值移动）。 */
+  "track:playback": {
+    trackId: string; at: string; lngLat?: LngLat;
+    playing: boolean; speed: number; inGap: boolean;
+  };
+  "resource:click": {
+    resource: Resource; categoryId: string; lngLat: LngLat;
+  };
+  "resource:load": { categoryId?: string; count: number };
+  "topology:result": {
+    operation: string; engine?: string; note?: string;
+  };
+}
+
+export interface GeofenceEventPayload {
+  geofenceId: string;
+  trackId: string;
+  lngLat: LngLat;
+  at: string;
+  eventId?: string | number;
+  dwellSeconds?: number;
+  /** 后端原始事件（保留全部字段，业务可自取）。 */
+  event?: ServerEvent;
 }
 
 export type AtlasEventType = keyof AtlasEventMap;

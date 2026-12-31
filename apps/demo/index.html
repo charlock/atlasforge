@@ -17,7 +17,7 @@
   #banner.show { display: block; }
   main { display: flex; flex: 1; min-height: 0; }
   #map { flex: 1; min-width: 0; min-height: 0; }
-  aside { width: 340px; min-height: 0; border-left: 1px solid #e5e7eb; display: flex; flex-direction: column; }
+  aside { width: 340px; min-height: 0; overflow-y: auto; border-left: 1px solid #e5e7eb; display: flex; flex-direction: column; }
   aside section { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }
   aside h2 { font-size: 13px; margin: 0 0 8px; color: #374151; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -27,7 +27,10 @@
   #results { font-size: 13px; min-height: 44px; }
   #results .empty { color: #9ca3af; }
   #results li { margin: 3px 0; }
-  #log { flex: 1; min-height: 0; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.6; padding: 10px 14px; background: #f9fafb; white-space: pre-wrap; word-break: break-all; }
+  #log { flex: 1 0 140px; min-height: 140px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.6; padding: 10px 14px; background: #f9fafb; white-space: pre-wrap; word-break: break-all; }
+  #p2-log { max-height: 180px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.6; padding: 8px 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; white-space: pre-wrap; word-break: break-all; margin-top: 8px; }
+  #p2-key { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; }
+  select, input[type="range"] { font-size: 13px; }
   footer { padding: 6px 16px; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; }
   @media (max-width: 760px) {
     main { flex-direction: column; overflow-y: auto; }
@@ -77,6 +80,44 @@
         <button id="btn-switch-snapshot" data-testid="switch-snapshot-btn" type="button">切换快照</button>
       </div>
       <p style="font-size:12px;color:#6b7280;margin:8px 0 0">填 key 与图层 id 后真实拉取渲染点/线/面；聚合为展示口径。建图层/绘制/发布请用<a href="/editor/">编辑器</a>。</p>
+    </section>
+    <section id="p2-section">
+      <h2>第 2 期演示（拓扑 / 路网 / 轨迹围栏 / 富资源）</h2>
+      <div class="row">
+        <input type="password" id="p2-key" data-testid="p2-key-input" placeholder="access_key（拓扑/轨迹/资源需相应 scope）" autocomplete="off">
+      </div>
+      <div class="row">
+        <button id="p2-topology-btn" data-testid="p2-topology-btn" type="button">拓扑 contains/buffer/nearest</button>
+        <button id="p2-route-btn" data-testid="p2-route-btn" type="button">导入演示路网→路径/等时圈</button>
+      </div>
+      <div class="row">
+        <button id="p2-geofence-btn" data-testid="p2-geofence-btn" type="button">创建围栏+订阅事件</button>
+        <button id="p2-track-btn" data-testid="p2-track-btn" type="button">上报轨迹（含 gap）</button>
+      </div>
+      <div class="row">
+        <button id="p2-play-btn" data-testid="p2-play-btn" type="button">回放播放</button>
+        <button id="p2-pause-btn" data-testid="p2-pause-btn" type="button">暂停</button>
+        <select id="p2-speed" data-testid="p2-speed-select" aria-label="回放倍速">
+          <option value="1">1×</option>
+          <option value="10">10×</option>
+          <option value="60" selected>60×</option>
+          <option value="300">300×</option>
+        </select>
+        <label class="chk"><input type="checkbox" id="p2-follow" data-testid="p2-follow-checkbox"> 跟随</label>
+      </div>
+      <div class="row">
+        <input type="range" id="p2-seek" data-testid="p2-seek-range" min="0" max="1000" value="0" style="flex:1" aria-label="回放进度">
+      </div>
+      <div class="row">
+        <button id="p2-resource-btn" data-testid="p2-resource-btn" type="button">注册酒店/景点类别+建资源</button>
+        <select id="p2-resource-filter" data-testid="p2-resource-filter-select" aria-label="资源类别筛选">
+          <option value="">全部类别</option>
+          <option value="hotel">酒店</option>
+          <option value="scenic">景点</option>
+        </select>
+      </div>
+      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">全部走真实后端 API；路网为陆家嘴真实道路走向的少量演示 LineString，非导航数据。轨迹为一组真实采样时刻的演示点（含一个 gap，断开不插值）。结果、engine 与 note 口径在下方明示，错误不吞。</p>
+      <div id="p2-log" data-testid="p2-log">第 2 期演示日志：填 access_key 后点上方按钮。</div>
     </section>
     <section>
       <h2>点选 / 框选结果</h2>

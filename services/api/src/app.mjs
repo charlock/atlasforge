@@ -3,6 +3,7 @@ import { KNOWN_SCOPES, generateKey, hashKey, hasScope, isKeyUsable, keyPrefix, p
 import { listBasemapPackages } from './basemap.mjs';
 import { HttpError } from './errors.mjs';
 import * as phase1 from './phase1.mjs';
+import * as phase2 from './phase2.mjs';
 
 export { HttpError };
 
@@ -12,19 +13,13 @@ const BLOCKED_CONTENT_TYPES = new Set([
   'application/x-executable', 'application/x-sh',
 ]);
 
-function stub(phase, feature) {
-  return async () => {
-    throw new HttpError(501, 'NOT_IMPLEMENTED',
-      `${feature} is planned for phase ${phase} and is not implemented yet.`,
-      { phase, feature });
-  };
-}
-
 /**
  * Route table = the complete mapped surface. Anything under /api that is
  * not listed here (path or method) is denied by default: 401 without a
- * valid key, 403 with one. Phase-2 routes are listed with their scope so
- * they authenticate/authorize/audit identically, then answer 501.
+ * valid key, 403 with one. Order matters where a literal segment and a
+ * :param segment could both match (road-networks before :operation,
+ * tracks/positions before tracks/:id, resource-categories/templates
+ * before resource-categories/:id).
  * Snapshot update/delete routes are deliberately absent (immutability):
  * they fall under the default-deny rule like any unmapped endpoint.
  */
@@ -69,11 +64,40 @@ export const ROUTES = [
   // ---- Phase 1: scene storage ----
   { method: 'GET', pattern: '/api/v1/scenes/:id', scope: 'scene:read', handler: phase1.getScene },
   { method: 'PUT', pattern: '/api/v1/scenes/:id', scope: 'scene:write', handler: phase1.putScene },
-  // ---- Phase 2 stubs (501, never fake data) ----
-  { method: 'POST', pattern: '/api/v1/topology/:operation', scope: 'topology:run', handler: stub(2, 'Topology computation') },
-  { method: 'GET', pattern: '/api/v1/geofences', scope: 'geofence:read', handler: stub(2, 'Geofences') },
-  { method: 'POST', pattern: '/api/v1/geofences', scope: 'geofence:write', handler: stub(2, 'Geofences') },
-  { method: 'POST', pattern: '/api/v1/tracks/positions', scope: 'track:write', handler: stub(2, 'Track position reporting') },
+  // ---- Phase 2: topology / road networks ----
+  { method: 'POST', pattern: '/api/v1/topology/road-networks', scope: 'topology:run', handler: phase2.createRoadNetwork },
+  { method: 'GET', pattern: '/api/v1/topology/road-networks', scope: 'topology:run', handler: phase2.listRoadNetworks },
+  { method: 'GET', pattern: '/api/v1/topology/road-networks/:id', scope: 'topology:run', handler: phase2.getRoadNetwork },
+  { method: 'DELETE', pattern: '/api/v1/topology/road-networks/:id', scope: 'topology:run', handler: phase2.deleteRoadNetwork },
+  { method: 'POST', pattern: '/api/v1/topology/:operation', scope: 'topology:run', handler: phase2.topology },
+  // ---- Phase 2: geofences ----
+  { method: 'POST', pattern: '/api/v1/geofences', scope: 'geofence:write', handler: phase2.createGeofence },
+  { method: 'GET', pattern: '/api/v1/geofences', scope: 'geofence:read', handler: phase2.listGeofences },
+  { method: 'GET', pattern: '/api/v1/geofences/:id', scope: 'geofence:read', handler: phase2.getGeofence },
+  { method: 'PATCH', pattern: '/api/v1/geofences/:id', scope: 'geofence:write', handler: phase2.updateGeofence },
+  { method: 'DELETE', pattern: '/api/v1/geofences/:id', scope: 'geofence:write', handler: phase2.deleteGeofence },
+  { method: 'GET', pattern: '/api/v1/geofences/:id/events', scope: 'geofence:read', handler: phase2.listGeofenceEvents },
+  // ---- Phase 2: tracks / events / SSE ----
+  { method: 'POST', pattern: '/api/v1/tracks', scope: 'track:write', handler: phase2.createTrack },
+  { method: 'GET', pattern: '/api/v1/tracks', scope: 'track:read', handler: phase2.listTracks },
+  { method: 'POST', pattern: '/api/v1/tracks/positions', scope: 'track:write', handler: phase2.reportPositions },
+  { method: 'GET', pattern: '/api/v1/tracks/:id', scope: 'track:read', handler: phase2.getTrack },
+  { method: 'GET', pattern: '/api/v1/tracks/:id/positions', scope: 'track:read', handler: phase2.listTrackPositions },
+  { method: 'GET', pattern: '/api/v1/tracks/:id/events', scope: 'track:read', handler: phase2.listTrackEvents },
+  { method: 'GET', pattern: '/api/v1/events', scope: 'track:read', handler: phase2.listEvents },
+  { method: 'GET', pattern: '/api/v1/events/stream', scope: 'track:read', handler: phase2.streamEvents },
+  // ---- Phase 2: rich resources ----
+  { method: 'GET', pattern: '/api/v1/resource-categories/templates', scope: 'resource:read', handler: phase2.listResourceCategoryTemplates },
+  { method: 'POST', pattern: '/api/v1/resource-categories', scope: 'resource:write', handler: phase2.createResourceCategory },
+  { method: 'GET', pattern: '/api/v1/resource-categories', scope: 'resource:read', handler: phase2.listResourceCategories },
+  { method: 'GET', pattern: '/api/v1/resource-categories/:id', scope: 'resource:read', handler: phase2.getResourceCategory },
+  { method: 'PATCH', pattern: '/api/v1/resource-categories/:id', scope: 'resource:write', handler: phase2.updateResourceCategory },
+  { method: 'DELETE', pattern: '/api/v1/resource-categories/:id', scope: 'resource:write', handler: phase2.deleteResourceCategory },
+  { method: 'POST', pattern: '/api/v1/resources', scope: 'resource:write', handler: phase2.createResource },
+  { method: 'GET', pattern: '/api/v1/resources', scope: 'resource:read', handler: phase2.listResources },
+  { method: 'GET', pattern: '/api/v1/resources/:id', scope: 'resource:read', handler: phase2.getResource },
+  { method: 'PATCH', pattern: '/api/v1/resources/:id', scope: 'resource:write', handler: phase2.updateResource },
+  { method: 'DELETE', pattern: '/api/v1/resources/:id', scope: 'resource:write', handler: phase2.deleteResource },
 ];
 
 function matchRoute(method, pathname) {
@@ -415,7 +439,7 @@ export function createApp({ config, store, storage }) {
     }
     if (pathname === '/' && req.method === 'GET') {
       send(200, {
-        service: 'atlasforge-api', version: config.version, phase: 1, crs: 'EPSG:4326',
+        service: 'atlasforge-api', version: config.version, phase: 2, crs: 'EPSG:4326',
         health: '/health',
         endpoints: ROUTES.map((r) => `${r.method} ${r.pattern} (scope: ${r.scope})`),
         note: 'All /api endpoints require a Bearer access_key; unmapped endpoints are denied by default.',
@@ -482,8 +506,11 @@ export function createApp({ config, store, storage }) {
       const result = await matched.route.handler({
         config, store, storage, key,
         params: matched.params, query: url.searchParams, body, requestId,
+        req, res, baseHeaders: { ...baseHeaders, ...quotaHeaders },
       });
-      statusCode = send(result.status ?? 200, result.body, { ...quotaHeaders, ...(result.headers ?? {}) });
+      statusCode = result.streamed
+        ? (result.status ?? 200)
+        : send(result.status ?? 200, result.body, { ...quotaHeaders, ...(result.headers ?? {}) });
     } catch (err) {
       if (err instanceof HttpError) {
         statusCode = sendError(err);

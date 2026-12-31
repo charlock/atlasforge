@@ -49,7 +49,7 @@ export function loadConfig(env = process.env) {
   return {
     host: env.HOST || '0.0.0.0',
     port: intEnv(env, 'PORT', 3000),
-    version: env.ATLASFORGE_VERSION || '0.2.0-phase1',
+    version: env.ATLASFORGE_VERSION || '0.3.0-phase2',
     databaseUrl: env.DATABASE_URL || null,
     autoMigrate: boolEnv(env, 'AUTO_MIGRATE', true),
     bootstrapKey: env.ATLASFORGE_BOOTSTRAP_KEY || null,
@@ -63,6 +63,9 @@ export function loadConfig(env = process.env) {
     // do not fit the phase-0 1 MiB cap. Still bounded; 413 above this.
     bodyLimitBytes: intEnv(env, 'BODY_LIMIT_BYTES', 16 * 1024 * 1024),
     perMinuteLimit: intEnv(env, 'PER_MINUTE_LIMIT', 600),
+    // SSE heartbeat comment interval (keeps proxies from idling the
+    // event stream out); quota is charged once at connect.
+    sseHeartbeatMs: intEnv(env, 'SSE_HEARTBEAT_MS', 15000),
     martinPublicUrl: (env.MARTIN_PUBLIC_URL || 'http://localhost:3001').replace(/\/$/, ''),
     basemapManifestPath: firstExisting(manifestCandidates),
     // Single-package manifest produced by the basemap build pipeline

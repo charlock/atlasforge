@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
-/** Every scope the phase-0/1 surface knows about. Unknown scopes are rejected
+/** Every scope the phase-0/1/2 surface knows about. Unknown scopes are rejected
  *  when a key is created so typos cannot silently grant nothing (or worse,
  *  be misread later). */
 export const KNOWN_SCOPES = Object.freeze([
@@ -14,7 +14,10 @@ export const KNOWN_SCOPES = Object.freeze([
   'topology:run',
   'geofence:read',
   'geofence:write',
+  'track:read',
   'track:write',
+  'resource:read',
+  'resource:write',
   'scene:read',
   'scene:write',
   'admin:keys',

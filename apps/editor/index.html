@@ -128,6 +128,52 @@
       </div>
       <p class="note">摆放生成点要素，资产引用与朝向/缩放存入要素 properties；glTF 真三维渲染为第 3 期，当前以标注点呈现。</p>
     </section>
+    <section id="res-section">
+      <h2>富资源分类（第 2 期）</h2>
+      <div class="row">
+        <button id="btn-res-refresh-templates" data-testid="res-refresh-templates-btn" type="button">刷新模板/类别</button>
+      </div>
+      <ul class="list" id="res-template-list" data-testid="res-template-list"></ul>
+      <div class="row">
+        <button id="btn-res-register-template" data-testid="res-register-template-btn" type="button" class="primary">按选中模板注册类别</button>
+      </div>
+      <ul class="list" id="res-category-list" data-testid="res-category-list"></ul>
+      <label class="fld">自定义类别 id
+        <input type="text" id="res-custom-id" data-testid="res-custom-id-input" placeholder="如：cafe">
+      </label>
+      <label class="fld">自定义类别名称
+        <input type="text" id="res-custom-name" data-testid="res-custom-name-input" placeholder="如：咖啡店">
+      </label>
+      <div class="row">
+        <button id="btn-res-create-category" data-testid="res-create-category-btn" type="button">注册自定义类别</button>
+      </div>
+      <label class="fld">资源类别
+        <select id="res-category-select" data-testid="res-category-select"></select>
+      </label>
+      <label class="fld">资源名称
+        <input type="text" id="res-name" data-testid="res-name-input" placeholder="如：演示酒店">
+      </label>
+      <div class="row">
+        <button id="btn-res-pick" data-testid="res-pick-btn" type="button">地图点选位置</button>
+        <button id="btn-res-center" data-testid="res-center-btn" type="button">用地图中心点</button>
+      </div>
+      <p class="note" id="res-position" data-testid="res-position">位置：未选（点选地图或用中心点）</p>
+      <div id="res-fields" data-testid="res-fields"></div>
+      <div class="row">
+        <button id="btn-res-create" data-testid="res-create-btn" type="button" class="primary">创建资源</button>
+      </div>
+      <label class="fld">筛选类别
+        <select id="res-filter-category" data-testid="res-filter-category-select">
+          <option value="">全部类别</option>
+        </select>
+      </label>
+      <div class="row">
+        <input type="text" id="res-filter-q" data-testid="res-filter-q-input" placeholder="关键词 q（可选）">
+        <button id="btn-res-list" data-testid="res-list-btn" type="button">查询资源</button>
+      </div>
+      <ul class="list" id="res-list" data-testid="res-list"></ul>
+      <p class="note" id="res-note" data-testid="res-note">类别模板（酒店/景点/餐厅/停车等）注册后按字段建资源；资源在地图上按类别颜色/图标显示，点选看详情。</p>
+    </section>
   </aside>
   <div id="map" aria-label="地图" data-testid="map"></div>
   <aside class="right">

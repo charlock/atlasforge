@@ -13,6 +13,21 @@ import type {
   PresignUploadResult, SnapshotDetail, SnapshotMeta, UpdateFeatureInput,
   UpdateLayerInput,
 } from "./data.js";
+import {
+  SseParser, normalizeServerEvent, sseFrameToEvent,
+  type CreateGeofenceInput, type CreateResourceCategoryInput,
+  type CreateResourceInput, type CreateRoadNetworkInput,
+  type CreateTrackInput, type Geofence, type IsochroneInput,
+  type IsochroneResult, type ListEventsQuery, type ListResourcesQuery,
+  type ReportPositionsInput, type ReportPositionsResult, type Resource,
+  type ResourceCategory, type ResourceCategoryTemplate, type RoadNetwork,
+  type RouteInput, type RouteResult, type ServerEvent, type TopologyBufferInput,
+  type TopologyGeometryResult, type TopologyNearestInput,
+  type TopologyNearestResult, type TopologyOperation,
+  type TopologyPredicateInput, type TopologyPredicateResult, type Track,
+  type TrackPositionsResult, type UpdateGeofenceInput,
+  type UpdateResourceCategoryInput, type UpdateResourceInput,
+} from "./phase2.js";
 
 export class AtlasApiError extends Error {
   readonly status: number;
@@ -444,13 +459,316 @@ export class AtlasClient {
     return this.requestData<PresignUploadResult>(
       "/api/v1/assets/presign-upload", { method: "POST", body: input });
   }
+
+  // ---------- 拓扑（第 2 期，scope topology:run） ----------
+  /** POST /api/v1/topology/:operation 通用入口，结果含 engine/note 口径。 */
+  topology<T = unknown>(
+    operation: TopologyOperation, body: Record<string, unknown>,
+  ): Promise<T> {
+    return this.requestData<T>(
+      `/api/v1/topology/${encodeURIComponent(operation)}`,
+      { method: "POST", body });
+  }
+
+  topologyContains(input: TopologyPredicateInput): Promise<TopologyPredicateResult> {
+    return this.topology("contains", { ...input });
+  }
+  topologyIntersects(input: TopologyPredicateInput): Promise<TopologyPredicateResult> {
+    return this.topology("intersects", { ...input });
+  }
+  topologyWithin(input: TopologyPredicateInput): Promise<TopologyPredicateResult> {
+    return this.topology("within", { ...input });
+  }
+  topologyDwithin(input: TopologyPredicateInput): Promise<TopologyPredicateResult> {
+    return this.topology("dwithin", { ...input });
+  }
+  topologyBuffer(input: TopologyBufferInput): Promise<TopologyGeometryResult> {
+    return this.topology("buffer", { ...input });
+  }
+  topologyUnion(input: TopologyPredicateInput): Promise<TopologyGeometryResult> {
+    return this.topology("union", { ...input });
+  }
+  topologyIntersection(input: TopologyPredicateInput): Promise<TopologyGeometryResult> {
+    return this.topology("intersection", { ...input });
+  }
+  topologyDifference(input: TopologyPredicateInput): Promise<TopologyGeometryResult> {
+    return this.topology("difference", { ...input });
+  }
+  topologyNearest(input: TopologyNearestInput): Promise<TopologyNearestResult> {
+    return this.topology("nearest", { ...input });
+  }
+  /** POST /api/v1/topology/route 路径规划（路网口径见 note）。 */
+  planRoute(input: RouteInput): Promise<RouteResult> {
+    return this.topology("route", { ...input });
+  }
+  /** POST /api/v1/topology/isochrone 等时圈。 */
+  isochrone(input: IsochroneInput): Promise<IsochroneResult> {
+    return this.topology("isochrone", { ...input });
+  }
+
+  // ---------- 路网 ----------
+  /** POST /api/v1/topology/road-networks 导入路网 GeoJSON。 */
+  createRoadNetwork(input: CreateRoadNetworkInput): Promise<RoadNetwork> {
+    return this.requestData<RoadNetwork>("/api/v1/topology/road-networks", {
+      method: "POST", body: input,
+    });
+  }
+  /** GET /api/v1/topology/road-networks 路网清单。 */
+  async listRoadNetworks(): Promise<RoadNetwork[]> {
+    const data = await this.requestData<unknown>(
+      "/api/v1/topology/road-networks");
+    return normalizeList<RoadNetwork>(data);
+  }
+  getRoadNetwork(networkId: string): Promise<RoadNetwork> {
+    return this.requestData<RoadNetwork>(
+      `/api/v1/topology/road-networks/${encodeURIComponent(networkId)}`);
+  }
+
+  // ---------- 围栏 ----------
+  async listGeofences(): Promise<Geofence[]> {
+    const data = await this.requestData<unknown>("/api/v1/geofences");
+    return normalizeList<Geofence>(data);
+  }
+  createGeofence(input: CreateGeofenceInput): Promise<Geofence> {
+    return this.requestData<Geofence>("/api/v1/geofences", {
+      method: "POST", body: input,
+    });
+  }
+  getGeofence(geofenceId: string): Promise<Geofence> {
+    return this.requestData<Geofence>(
+      `/api/v1/geofences/${encodeURIComponent(geofenceId)}`);
+  }
+  updateGeofence(
+    geofenceId: string, input: UpdateGeofenceInput,
+  ): Promise<Geofence> {
+    return this.requestData<Geofence>(
+      `/api/v1/geofences/${encodeURIComponent(geofenceId)}`,
+      { method: "PATCH", body: input });
+  }
+  async deleteGeofence(geofenceId: string): Promise<void> {
+    await this.requestData<unknown>(
+      `/api/v1/geofences/${encodeURIComponent(geofenceId)}`,
+      { method: "DELETE" });
+  }
+
+  // ---------- 事件 ----------
+  /** GET /api/v1/events?trackId=&geofenceId= 历史事件。 */
+  async listEvents(query: ListEventsQuery = {}): Promise<ServerEvent[]> {
+    const params = new URLSearchParams();
+    if (query.trackId) params.set("trackId", query.trackId);
+    if (query.geofenceId) params.set("geofenceId", query.geofenceId);
+    if (query.since) params.set("since", query.since);
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    const qs = params.toString();
+    const data = await this.requestData<unknown>(
+      `/api/v1/events${qs ? `?${qs}` : ""}`);
+    return normalizeList<unknown>(data).map(normalizeServerEvent);
+  }
+
+  /**
+   * GET /api/v1/events/stream?since= SSE 实时事件（Bearer 头，fetch 流式读）。
+   * 每帧回调 onEvent（已归一化）；流正常结束 resolve，HTTP 错误抛
+   * AtlasApiError，调用方 abort 时以 AbortError reject（不吞）。
+   */
+  async streamEvents(options: {
+    since?: string;
+    signal?: AbortSignal;
+    onEvent: (event: ServerEvent) => void;
+  }): Promise<void> {
+    const params = new URLSearchParams();
+    if (options.since) params.set("since", options.since);
+    const qs = params.toString();
+    const path = `/api/v1/events/stream${qs ? `?${qs}` : ""}`;
+    const url = this.baseUrl + path;
+    const headers: Record<string, string> = { Accept: "text/event-stream" };
+    if (this.accessKey) {
+      headers[this.accessKeyHeader] = this.accessKeyHeader === "Authorization"
+        ? `Bearer ${this.accessKey}` : this.accessKey;
+    }
+    let response: Response;
+    try {
+      response = await this.fetchFn(url, {
+        method: "GET", headers, signal: options.signal,
+      });
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      throw new AtlasNetworkError(url, error);
+    }
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      let code = `HTTP_${response.status}`;
+      let message = `事件流请求失败 HTTP ${response.status}：${url}`;
+      try {
+        const body = JSON.parse(text) as Record<string, unknown>;
+        if (typeof body.code === "string") code = body.code;
+        if (typeof body.message === "string") message = body.message;
+      } catch { /* 非 JSON 错误体，保留 HTTP 口径 */ }
+      throw new AtlasApiError(response.status, code, message);
+    }
+    if (!response.body) {
+      throw new AtlasNetworkError(url, new Error("响应无流式 body"));
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const parser = new SseParser();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        for (const frame of parser.feed(decoder.decode(value, { stream: true }))) {
+          options.onEvent(sseFrameToEvent(frame));
+        }
+      }
+      for (const frame of parser.feed(decoder.decode())) {
+        options.onEvent(sseFrameToEvent(frame));
+      }
+      for (const frame of parser.flush()) {
+        options.onEvent(sseFrameToEvent(frame));
+      }
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      throw new AtlasNetworkError(url, error);
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  // ---------- 轨迹 ----------
+  createTrack(input: CreateTrackInput = {}): Promise<Track> {
+    return this.requestData<Track>("/api/v1/tracks", {
+      method: "POST", body: input,
+    });
+  }
+  async listTracks(): Promise<Track[]> {
+    const data = await this.requestData<unknown>("/api/v1/tracks");
+    return normalizeList<Track>(data);
+  }
+  getTrack(trackId: string): Promise<Track> {
+    return this.requestData<Track>(
+      `/api/v1/tracks/${encodeURIComponent(trackId)}`);
+  }
+  /** POST /api/v1/tracks/positions 上报真实采样点，返回围栏事件与 gap。 */
+  async reportPositions(
+    input: ReportPositionsInput,
+  ): Promise<ReportPositionsResult> {
+    const data = await this.requestData<ReportPositionsResult>(
+      "/api/v1/tracks/positions", { method: "POST", body: input });
+    return {
+      ...data,
+      accepted: data?.accepted ?? 0,
+      events: (data?.events ?? []).map(normalizeServerEvent),
+      gaps: data?.gaps ?? [],
+    };
+  }
+  /** GET /api/v1/tracks/:id/positions?gapSeconds= 采样点与 gap 分段依据。 */
+  async getTrackPositions(
+    trackId: string, options: { gapSeconds?: number } = {},
+  ): Promise<TrackPositionsResult> {
+    const params = new URLSearchParams();
+    if (options.gapSeconds !== undefined) {
+      params.set("gapSeconds", String(options.gapSeconds));
+    }
+    const qs = params.toString();
+    const data = await this.requestData<TrackPositionsResult>(
+      `/api/v1/tracks/${encodeURIComponent(trackId)}/positions${qs ? `?${qs}` : ""}`);
+    return { ...data, points: data?.points ?? [], gaps: data?.gaps ?? [] };
+  }
+  async getTrackEvents(trackId: string): Promise<ServerEvent[]> {
+    const data = await this.requestData<unknown>(
+      `/api/v1/tracks/${encodeURIComponent(trackId)}/events`);
+    return normalizeList<unknown>(data).map(normalizeServerEvent);
+  }
+
+  // ---------- 富资源类别 ----------
+  /** GET /api/v1/resource-categories/templates 内置类别模板。 */
+  async listResourceCategoryTemplates(): Promise<ResourceCategoryTemplate[]> {
+    const data = await this.requestData<unknown>(
+      "/api/v1/resource-categories/templates");
+    return normalizeList<ResourceCategoryTemplate>(data);
+  }
+  async listResourceCategories(): Promise<ResourceCategory[]> {
+    const data = await this.requestData<unknown>("/api/v1/resource-categories");
+    return normalizeList<ResourceCategory>(data);
+  }
+  createResourceCategory(
+    input: CreateResourceCategoryInput,
+  ): Promise<ResourceCategory> {
+    return this.requestData<ResourceCategory>("/api/v1/resource-categories", {
+      method: "POST", body: input,
+    });
+  }
+  /** registerResourceCategory：createResourceCategory 的业务别名。 */
+  registerResourceCategory(
+    input: CreateResourceCategoryInput,
+  ): Promise<ResourceCategory> {
+    return this.createResourceCategory(input);
+  }
+  getResourceCategory(categoryId: string): Promise<ResourceCategory> {
+    return this.requestData<ResourceCategory>(
+      `/api/v1/resource-categories/${encodeURIComponent(categoryId)}`);
+  }
+  updateResourceCategory(
+    categoryId: string, input: UpdateResourceCategoryInput,
+  ): Promise<ResourceCategory> {
+    return this.requestData<ResourceCategory>(
+      `/api/v1/resource-categories/${encodeURIComponent(categoryId)}`,
+      { method: "PATCH", body: input });
+  }
+  async deleteResourceCategory(categoryId: string): Promise<void> {
+    await this.requestData<unknown>(
+      `/api/v1/resource-categories/${encodeURIComponent(categoryId)}`,
+      { method: "DELETE" });
+  }
+
+  // ---------- 富资源 ----------
+  /** GET /api/v1/resources?category=&bbox=&q=&prop.<field>= */
+  async listResources(query: ListResourcesQuery = {}): Promise<Resource[]> {
+    const params = new URLSearchParams();
+    if (query.category) params.set("category", query.category);
+    if (query.bbox) params.set("bbox", query.bbox.join(","));
+    if (query.q) params.set("q", query.q);
+    for (const [field, value] of Object.entries(query.props ?? {})) {
+      params.set(`prop.${field}`, String(value));
+    }
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const qs = params.toString();
+    const data = await this.requestData<unknown>(
+      `/api/v1/resources${qs ? `?${qs}` : ""}`);
+    return normalizeList<Resource>(data);
+  }
+  createResource(input: CreateResourceInput): Promise<Resource> {
+    return this.requestData<Resource>("/api/v1/resources", {
+      method: "POST", body: input,
+    });
+  }
+  getResource(resourceId: string): Promise<Resource> {
+    return this.requestData<Resource>(
+      `/api/v1/resources/${encodeURIComponent(resourceId)}`);
+  }
+  updateResource(
+    resourceId: string, input: UpdateResourceInput,
+  ): Promise<Resource> {
+    return this.requestData<Resource>(
+      `/api/v1/resources/${encodeURIComponent(resourceId)}`,
+      { method: "PATCH", body: input });
+  }
+  async deleteResource(resourceId: string): Promise<void> {
+    await this.requestData<unknown>(
+      `/api/v1/resources/${encodeURIComponent(resourceId)}`,
+      { method: "DELETE" });
+  }
 }
 
 /** 列表响应容错：数组本身，或 {items|layers|snapshots|assets:[...]}。 */
 function normalizeList<T>(data: unknown): T[] {
   if (Array.isArray(data)) return data as T[];
   if (data && typeof data === "object") {
-    for (const key of ["items", "layers", "snapshots", "assets", "features"]) {
+    for (const key of [
+      "items", "layers", "snapshots", "assets", "features",
+      "geofences", "events", "tracks", "categories", "templates",
+      "resources", "roadNetworks", "networks",
+    ]) {
       const value = (data as Record<string, unknown>)[key];
       if (Array.isArray(value)) return value as T[];
     }
