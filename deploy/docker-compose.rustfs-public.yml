@@ -1,0 +1,22 @@
+# Optional override: expose RustFS so browsers/clients outside the Compose
+# network can use presigned upload/download URLs directly.
+#
+# The default stack deliberately does NOT publish RustFS (only api/martin/
+# demo ports are mapped). Presigned URLs are signed for S3_PUBLIC_ENDPOINT;
+# if that host is reachable only inside the Compose network, external
+# clients cannot open them. Either:
+#   1. start with this override and keep S3_PUBLIC_ENDPOINT=http://<host>:9000, or
+#   2. put RustFS behind your own reverse proxy/TLS and point
+#      S3_PUBLIC_ENDPOINT at that public origin.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.rustfs-public.yml up -d
+#
+# Security note: presigned URLs are short-lived and tenant-prefixed, but the
+# RustFS console port (9001) is an admin surface — do not expose it beyond
+# the intranet. Remove the 9001 mapping if you only need presigned access.
+services:
+  rustfs:
+    ports:
+      - "${RUSTFS_PORT:-9000}:9000"
+      - "${RUSTFS_CONSOLE_PORT:-9001}:9001"

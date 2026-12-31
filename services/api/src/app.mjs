@@ -1,0 +1,499 @@
+import { randomUUID } from 'node:crypto';
+import { KNOWN_SCOPES, generateKey, hashKey, hasScope, isKeyUsable, keyPrefix, parseBearer } from './auth.mjs';
+import { listBasemapPackages } from './basemap.mjs';
+
+export class HttpError extends Error {
+  constructor(status, code, message, details = undefined, headers = undefined) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.headers = headers;
+  }
+}
+
+const ASSET_TYPES = ['imagery', 'dem', 'hillshade', '3d-tiles', 'gltf', 'icon', 'texture', 'pmtiles', 'other'];
+const BLOCKED_CONTENT_TYPES = new Set([
+  'text/html', 'application/xhtml+xml', 'application/x-msdownload',
+  'application/x-executable', 'application/x-sh',
+]);
+
+function stub(phase, feature) {
+  return async () => {
+    throw new HttpError(501, 'NOT_IMPLEMENTED',
+      `${feature} is planned for phase ${phase} and is not implemented in phase 0.`,
+      { phase, feature });
+  };
+}
+
+/**
+ * Route table = the complete mapped surface. Anything under /api that is
+ * not listed here (path or method) is denied by default: 401 without a
+ * valid key, 403 with one. Phase-1+ routes are listed with their scope so
+ * they authenticate/authorize/audit identically, then answer 501.
+ */
+export const ROUTES = [
+  { method: 'GET', pattern: '/api/v1/basemap/packages', scope: 'basemap:read', handler: basemapPackages },
+  // Alias matching the design document's path (ch. 7).
+  { method: 'GET', pattern: '/api/v1/basemaps', scope: 'basemap:read', handler: basemapPackages },
+  { method: 'POST', pattern: '/api/v1/assets/presign-upload', scope: 'asset:write', handler: presignUpload },
+  { method: 'GET', pattern: '/api/v1/assets/presign-download', scope: 'asset:read', handler: presignDownload },
+  { method: 'POST', pattern: '/api/v1/assets/presign-download', scope: 'asset:read', handler: presignDownload },
+  { method: 'POST', pattern: '/api/v1/admin/access-keys', scope: 'admin:keys', handler: createAccessKey },
+  { method: 'GET', pattern: '/api/v1/admin/access-keys', scope: 'admin:keys', handler: listAccessKeys },
+  { method: 'DELETE', pattern: '/api/v1/admin/access-keys/:id', scope: 'admin:keys', handler: revokeAccessKey },
+  { method: 'GET', pattern: '/api/v1/admin/audit-logs', scope: 'admin:audit', handler: listAuditLogs },
+  // ---- Phase 1+ stubs (501, never fake data) ----
+  { method: 'GET', pattern: '/api/v1/assets', scope: 'asset:read', handler: stub(1, 'Asset list') },
+  { method: 'POST', pattern: '/api/v1/assets', scope: 'asset:write', handler: stub(1, 'Asset registration') },
+  { method: 'GET', pattern: '/api/v1/assets/:id/download', scope: 'asset:read', handler: stub(1, 'Asset download by id (use presign-download in phase 0)') },
+  { method: 'GET', pattern: '/api/v1/layers', scope: 'layer:read', handler: stub(1, 'Custom layers') },
+  { method: 'POST', pattern: '/api/v1/layers', scope: 'layer:write', handler: stub(1, 'Custom layers') },
+  { method: 'GET', pattern: '/api/v1/layers/:id/features', scope: 'layer:read', handler: stub(1, 'Layer features') },
+  { method: 'POST', pattern: '/api/v1/layers/:id/features', scope: 'layer:write', handler: stub(1, 'Layer features') },
+  { method: 'PATCH', pattern: '/api/v1/layers/:id/features', scope: 'layer:write', handler: stub(1, 'Layer features') },
+  { method: 'DELETE', pattern: '/api/v1/layers/:id/features', scope: 'layer:write', handler: stub(1, 'Layer features') },
+  { method: 'POST', pattern: '/api/v1/layers/:id/publish', scope: 'layer:write', handler: stub(1, 'Layer snapshot publish') },
+  { method: 'GET', pattern: '/api/v1/snapshots/:id', scope: 'snapshot:read', handler: stub(1, 'Layer snapshots') },
+  { method: 'POST', pattern: '/api/v1/aggregate', scope: 'aggregate:run', handler: stub(1, 'Statistical aggregation') },
+  { method: 'POST', pattern: '/api/v1/topology/:operation', scope: 'topology:run', handler: stub(2, 'Topology computation') },
+  { method: 'GET', pattern: '/api/v1/geofences', scope: 'geofence:read', handler: stub(2, 'Geofences') },
+  { method: 'POST', pattern: '/api/v1/geofences', scope: 'geofence:write', handler: stub(2, 'Geofences') },
+  { method: 'POST', pattern: '/api/v1/tracks/positions', scope: 'track:write', handler: stub(2, 'Track position reporting') },
+  { method: 'GET', pattern: '/api/v1/scenes/:id', scope: 'scene:read', handler: stub(1, 'Scene documents') },
+  { method: 'PUT', pattern: '/api/v1/scenes/:id', scope: 'scene:write', handler: stub(1, 'Scene documents') },
+];
+
+function matchRoute(method, pathname) {
+  for (const route of ROUTES) {
+    if (route.method !== method) continue;
+    const patternParts = route.pattern.split('/').filter(Boolean);
+    const pathParts = pathname.split('/').filter(Boolean);
+    if (patternParts.length !== pathParts.length) continue;
+    const params = {};
+    let ok = true;
+    for (let i = 0; i < patternParts.length; i += 1) {
+      if (patternParts[i].startsWith(':')) params[patternParts[i].slice(1)] = decodeURIComponent(pathParts[i]);
+      else if (patternParts[i] !== pathParts[i]) { ok = false; break; }
+    }
+    if (ok) return { route, params };
+  }
+  return null;
+}
+
+async function basemapPackages(ctx) {
+  const { source, packages, note } = await listBasemapPackages(ctx);
+  return {
+    status: 200,
+    body: {
+      data: packages,
+      source,
+      crs: 'EPSG:4326',
+      attribution: '© OpenStreetMap contributors',
+      ...(note ? { note } : {}),
+    },
+  };
+}
+
+function sanitizeFilename(name) {
+  const base = String(name || 'asset').split(/[\\/]/).pop() || 'asset';
+  return base.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120) || 'asset';
+}
+
+function assertSafeObjectKey(key) {
+  if (!key || key.length > 512 || key.startsWith('/') || key.includes('\\') ||
+      key.split('/').includes('..') || key.includes('\0')) {
+    throw new HttpError(422, 'INVALID_OBJECT_KEY', 'Object key is empty, too long, or contains illegal path segments.');
+  }
+}
+
+async function presignUpload(ctx) {
+  const body = ctx.body ?? {};
+  const assetType = body.assetType ?? 'other';
+  if (!ASSET_TYPES.includes(assetType)) {
+    throw new HttpError(422, 'INVALID_ASSET_TYPE', `assetType must be one of: ${ASSET_TYPES.join(', ')}.`);
+  }
+  const contentType = body.contentType || 'application/octet-stream';
+  if (BLOCKED_CONTENT_TYPES.has(String(contentType).toLowerCase())) {
+    throw new HttpError(422, 'CONTENT_TYPE_NOT_ALLOWED', `Content type ${contentType} is not allowed for asset upload.`);
+  }
+  let sizeBytes = null;
+  if (body.sizeBytes !== undefined && body.sizeBytes !== null) {
+    sizeBytes = Number(body.sizeBytes);
+    if (!Number.isInteger(sizeBytes) || sizeBytes <= 0) {
+      throw new HttpError(422, 'INVALID_SIZE', 'sizeBytes must be a positive integer.');
+    }
+    if (sizeBytes > ctx.config.s3.maxAssetBytes) {
+      throw new HttpError(422, 'ASSET_TOO_LARGE',
+        `sizeBytes ${sizeBytes} exceeds the configured limit of ${ctx.config.s3.maxAssetBytes} bytes.`);
+    }
+  }
+  const tenantPrefix = `tenants/${ctx.key.tenantSlug}/`;
+  let objectKey;
+  if (body.key) {
+    objectKey = String(body.key);
+    assertSafeObjectKey(objectKey);
+    if (!objectKey.startsWith(tenantPrefix)) {
+      throw new HttpError(403, 'ASSET_KEY_FORBIDDEN',
+        `Object key must start with your tenant prefix "${tenantPrefix}".`);
+    }
+  } else {
+    objectKey = `${tenantPrefix}assets/${assetType}/${randomUUID()}-${sanitizeFilename(body.filename)}`;
+  }
+
+  const signed = await ctx.storage.presign({
+    method: 'PUT', key: objectKey, contentType, contentLength: sizeBytes,
+    expiresSeconds: body.expiresSeconds ? Number(body.expiresSeconds) : undefined,
+  });
+
+  let asset = null;
+  try {
+    asset = await ctx.store.recordAsset({
+      tenantId: ctx.key.tenantId, accessKeyId: ctx.key.id, assetType,
+      bucket: ctx.config.s3.bucket, objectKey, contentType, sizeBytes,
+      status: 'presigned', metadata: { filename: body.filename ?? null },
+    });
+  } catch (err) {
+    // The URL is still valid; say so instead of failing the whole request.
+    console.error(`[atlasforge] asset record failed for ${objectKey}: ${err.message}`);
+  }
+
+  return {
+    status: 200,
+    body: {
+      data: {
+        url: signed.url, method: 'PUT', key: objectKey, bucket: ctx.config.s3.bucket,
+        expiresAt: signed.expiresAt, expiresIn: signed.expiresIn,
+        headers: { 'Content-Type': contentType, ...(sizeBytes ? { 'Content-Length': String(sizeBytes) } : {}) },
+        assetId: asset?.id ?? null,
+        status: 'presigned',
+        note: 'Upload is not confirmed until the object exists in storage; phase 0 does not run content validation (magic bytes / quarantine) yet.',
+      },
+    },
+  };
+}
+
+async function presignDownload(ctx) {
+  const objectKey = ctx.query.get('key') || ctx.body?.key;
+  if (!objectKey) {
+    throw new HttpError(422, 'MISSING_OBJECT_KEY', 'Provide the object key as ?key=... (or JSON body {"key": ...}).');
+  }
+  assertSafeObjectKey(String(objectKey));
+  const tenantPrefix = `tenants/${ctx.key.tenantSlug}/`;
+  if (!String(objectKey).startsWith(tenantPrefix)) {
+    // Cross-tenant access answers "not found" so existence is not leaked.
+    throw new HttpError(404, 'ASSET_NOT_FOUND', 'Asset not found.');
+  }
+  const registered = await ctx.store.findAssetByKey(String(objectKey)).catch(() => null);
+  const signed = await ctx.storage.presign({
+    method: 'GET', key: String(objectKey),
+    expiresSeconds: ctx.query.get('expiresSeconds') ? Number(ctx.query.get('expiresSeconds')) : undefined,
+  });
+  return {
+    status: 200,
+    body: {
+      data: {
+        url: signed.url, method: 'GET', key: String(objectKey), bucket: ctx.config.s3.bucket,
+        expiresAt: signed.expiresAt, expiresIn: signed.expiresIn,
+        registered: Boolean(registered),
+        assetId: registered?.id ?? null,
+        assetStatus: registered?.status ?? null,
+      },
+    },
+  };
+}
+
+async function createAccessKey(ctx) {
+  const body = ctx.body ?? {};
+  const scopes = body.scopes ?? [];
+  if (!Array.isArray(scopes) || scopes.length === 0) {
+    throw new HttpError(422, 'INVALID_SCOPES', 'scopes must be a non-empty array.');
+  }
+  const unknown = scopes.filter((s) => !KNOWN_SCOPES.includes(s));
+  if (unknown.length) {
+    throw new HttpError(422, 'UNKNOWN_SCOPE', `Unknown scope(s): ${unknown.join(', ')}.`,
+      { knownScopes: KNOWN_SCOPES });
+  }
+  const dailyQuota = body.dailyQuota === undefined ? 10000 : Number(body.dailyQuota);
+  if (!Number.isInteger(dailyQuota) || dailyQuota < 0) {
+    throw new HttpError(422, 'INVALID_QUOTA', 'dailyQuota must be a non-negative integer (0 = unlimited).');
+  }
+  const expiresInDays = body.expiresInDays === undefined ? 90 : Number(body.expiresInDays);
+  if (!Number.isFinite(expiresInDays) || expiresInDays <= 0 || expiresInDays > 3650) {
+    throw new HttpError(422, 'INVALID_EXPIRY', 'expiresInDays must be between 1 and 3650.');
+  }
+  const plaintext = generateKey();
+  const created = await ctx.store.createAccessKey({
+    tenantSlug: body.tenantSlug || ctx.key.tenantSlug,
+    name: body.name || 'unnamed',
+    keyHash: hashKey(plaintext),
+    prefix: keyPrefix(plaintext),
+    scopes, dailyQuota,
+    expiresAt: new Date(Date.now() + expiresInDays * 86400_000).toISOString(),
+  });
+  return {
+    status: 201,
+    body: {
+      data: {
+        id: created.id, tenantSlug: created.tenantSlug, name: created.name,
+        scopes: created.scopes, dailyQuota: created.dailyQuota, expiresAt: created.expiresAt,
+        accessKey: plaintext,
+        note: 'This plaintext key is shown once. Only its sha256 hash is stored.',
+      },
+    },
+  };
+}
+
+async function listAccessKeys(ctx) {
+  const tenantSlug = ctx.query.get('tenantSlug') || undefined;
+  return { status: 200, body: { data: await ctx.store.listAccessKeys(tenantSlug) } };
+}
+
+async function revokeAccessKey(ctx) {
+  const revoked = await ctx.store.revokeAccessKey(ctx.params.id, ctx.query.get('tenantSlug') || undefined);
+  if (!revoked) throw new HttpError(404, 'ACCESS_KEY_NOT_FOUND', 'Access key not found.');
+  return { status: 200, body: { data: revoked } };
+}
+
+async function listAuditLogs(ctx) {
+  const limit = Number(ctx.query.get('limit') || 50);
+  return { status: 200, body: { data: await ctx.store.listAuditLogs(Number.isFinite(limit) ? limit : 50) } };
+}
+
+async function readJsonBody(req, limitBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > limitBytes) {
+      throw new HttpError(413, 'BODY_TOO_LARGE', `Request body exceeds ${limitBytes} bytes.`);
+    }
+    chunks.push(chunk);
+  }
+  if (!total) return null;
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'INVALID_JSON', 'Request body is not valid JSON.');
+  }
+}
+
+function secondsToUtcMidnight(now = new Date()) {
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return Math.max(1, Math.ceil((midnight - now.getTime()) / 1000));
+}
+
+/** One-time startup work: store init/migrations, bootstrap admin key
+ *  (plaintext only from env, hashed before storage), bucket ensure. */
+export async function bootstrap({ config, store, storage }) {
+  await store.init({ autoMigrate: config.autoMigrate });
+  if (config.bootstrapKey) {
+    await store.upsertBootstrapKey({
+      keyHash: hashKey(config.bootstrapKey),
+      prefix: keyPrefix(config.bootstrapKey),
+      tenantSlug: config.bootstrapTenant,
+      scopes: config.bootstrapScopes ?? [...KNOWN_SCOPES],
+      dailyQuota: config.bootstrapDailyQuota,
+    });
+    console.log(`[atlasforge] Bootstrap admin key registered for tenant "${config.bootstrapTenant}" (hash only).`);
+  } else {
+    console.warn('[atlasforge] ATLASFORGE_BOOTSTRAP_KEY is not set: no admin key exists, all /api requests will be rejected until one is configured.');
+  }
+  await storage.ensureBucket();
+}
+
+export function createApp({ config, store, storage }) {
+  // Per-key minute limiter. In-process only: with multiple API replicas the
+  // effective limit multiplies — the daily quota in the store is the hard
+  // limit. Phase 0 is single-machine Compose, so this is acceptable and noted.
+  const minuteWindows = new Map();
+
+  function checkMinuteLimit(keyId) {
+    const limit = config.perMinuteLimit;
+    if (!limit || limit <= 0) return { allowed: true };
+    const now = Date.now();
+    const windowStart = Math.floor(now / 60000) * 60000;
+    const entry = minuteWindows.get(keyId);
+    if (!entry || entry.windowStart !== windowStart) {
+      minuteWindows.set(keyId, { windowStart, count: 1 });
+      return { allowed: true };
+    }
+    entry.count += 1;
+    if (entry.count > limit) {
+      return { allowed: false, retryAfter: Math.max(1, Math.ceil((windowStart + 60000 - now) / 1000)) };
+    }
+    return { allowed: true };
+  }
+
+  async function healthBody() {
+    const [database, objectStorage] = await Promise.all([
+      store.ping().catch((err) => ({ status: 'error', detail: err.message })),
+      storage.ping().catch((err) => ({ status: 'error', detail: err.message })),
+    ]);
+    const ok = database.status === 'ok' && objectStorage.status === 'ok';
+    return {
+      status: ok ? 'ok' : 'degraded',
+      mode: store.mode,
+      version: config.version,
+      crs: 'EPSG:4326',
+      time: new Date().toISOString(),
+      uptimeSeconds: Math.round(process.uptime()),
+      bootstrapKeyConfigured: Boolean(config.bootstrapKey),
+      checks: { database, objectStorage },
+      ...(ok ? {} : {
+        note: 'Degraded means a dependency is missing or unreachable; the API process itself is up. ' +
+          'In dev-memory mode auth/quota/audit work but nothing persists across restarts.',
+      }),
+    };
+  }
+
+  return async function handler(req, res) {
+    const started = Date.now();
+    const requestId = req.headers['x-request-id'] || randomUUID();
+    const url = new URL(req.url || '/', 'http://localhost');
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+    const corsOrigin = config.corsOrigins.includes('*')
+      ? '*'
+      : (config.corsOrigins.includes(req.headers.origin) ? req.headers.origin : config.corsOrigins[0]);
+    const baseHeaders = {
+      'Access-Control-Allow-Origin': corsOrigin,
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Request-Id',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+      'X-Content-Type-Options': 'nosniff',
+      'X-AtlasForge-Version': config.version,
+      'X-Request-Id': requestId,
+    };
+
+    const send = (status, body, extraHeaders = {}) => {
+      const payload = JSON.stringify(body);
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...baseHeaders, ...extraHeaders });
+      res.end(payload);
+      return status;
+    };
+    const sendError = (err) => send(
+      err.status ?? 500,
+      {
+        code: err.code ?? 'INTERNAL_ERROR',
+        message: err.status ? err.message : 'Internal server error.',
+        requestId,
+        ...(err.details ? { details: err.details } : {}),
+      },
+      err.headers ?? {},
+    );
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, baseHeaders);
+      res.end();
+      return;
+    }
+
+    // Public, unauthenticated surface.
+    if (pathname === '/health/live' && req.method === 'GET') {
+      send(200, { status: 'ok', version: config.version });
+      return;
+    }
+    if ((pathname === '/health' || pathname === '/health/ready') && req.method === 'GET') {
+      const body = await healthBody();
+      // /health always answers 200 with an explicit status field so dashboards
+      // can read the degradation detail; /health/ready is the strict probe.
+      send(pathname === '/health/ready' && body.status !== 'ok' ? 503 : 200, body);
+      return;
+    }
+    if (pathname === '/' && req.method === 'GET') {
+      send(200, {
+        service: 'atlasforge-api', version: config.version, phase: 0, crs: 'EPSG:4326',
+        health: '/health',
+        endpoints: ROUTES.map((r) => `${r.method} ${r.pattern} (scope: ${r.scope})`),
+        note: 'All /api endpoints require a Bearer access_key; unmapped endpoints are denied by default.',
+      });
+      return;
+    }
+    if (!pathname.startsWith('/api/')) {
+      sendError(new HttpError(404, 'NOT_FOUND', 'Not found.'));
+      return;
+    }
+
+    // ---- Authenticated /api pipeline: auth -> mapped? -> scope -> limits -> handler.
+    // Every outcome (including rejections) is audited; plaintext keys and
+    // request bodies are never written to the audit log.
+    let key = null;
+    let requiredScope = null;
+    let statusCode = 500;
+    try {
+      const plaintext = parseBearer(req.headers.authorization);
+      if (!plaintext) {
+        throw new HttpError(401, 'MISSING_ACCESS_KEY', 'Provide an access key as "Authorization: Bearer <key>".');
+      }
+      key = await store.findKeyByHash(hashKey(plaintext));
+      const usable = isKeyUsable(key);
+      if (!usable.ok) throw new HttpError(401, usable.code, usable.message);
+
+      const matched = matchRoute(req.method, pathname);
+      if (!matched) {
+        throw new HttpError(403, 'ENDPOINT_NOT_MAPPED',
+          `${req.method} ${pathname} is not a mapped endpoint; access is denied by default.`);
+      }
+      requiredScope = matched.route.scope;
+      if (!hasScope(key.scopes, requiredScope)) {
+        throw new HttpError(403, 'INSUFFICIENT_SCOPE',
+          `This endpoint requires scope "${requiredScope}".`,
+          { requiredScope, grantedScopes: key.scopes });
+      }
+
+      const minute = checkMinuteLimit(key.id);
+      if (!minute.allowed) {
+        throw new HttpError(429, 'RATE_LIMITED', 'Per-minute rate limit exceeded.',
+          { retryAfterSeconds: minute.retryAfter }, { 'Retry-After': String(minute.retryAfter) });
+      }
+
+      const quota = await store.consumeQuota(key.id, key.dailyQuota);
+      const quotaHeaders = quota.limit > 0
+        ? {
+            'X-RateLimit-Limit': String(quota.limit),
+            'X-RateLimit-Remaining': String(Math.max(0, quota.limit - quota.used)),
+          }
+        : {};
+      if (!quota.allowed) {
+        const retryAfter = secondsToUtcMidnight();
+        throw new HttpError(429, 'QUOTA_EXCEEDED',
+          `Daily quota of ${quota.limit} requests for this access key is exhausted (UTC day).`,
+          { limit: quota.limit, used: quota.used, retryAfterSeconds: retryAfter },
+          { 'Retry-After': String(retryAfter), ...quotaHeaders });
+      }
+
+      const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)
+        ? await readJsonBody(req, config.bodyLimitBytes)
+        : null;
+
+      const result = await matched.route.handler({
+        config, store, storage, key,
+        params: matched.params, query: url.searchParams, body, requestId,
+      });
+      statusCode = send(result.status ?? 200, result.body, { ...quotaHeaders, ...(result.headers ?? {}) });
+    } catch (err) {
+      if (err instanceof HttpError) {
+        statusCode = sendError(err);
+      } else if (err && err.code && err.status) {
+        statusCode = sendError(new HttpError(err.status, err.code, err.message));
+      } else {
+        console.error(`[atlasforge] ${requestId} ${req.method} ${pathname} failed:`, err);
+        statusCode = sendError(err);
+      }
+    } finally {
+      store.audit({
+        tenantId: key?.tenantId ?? null,
+        accessKeyId: key?.id ?? null,
+        requestId,
+        method: req.method,
+        path: pathname,
+        scope: requiredScope,
+        statusCode,
+        durationMs: Date.now() - started,
+        ip: req.socket?.remoteAddress ?? null,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 256) || null,
+        createdAt: new Date().toISOString(),
+      }).catch((err) => console.error(`[atlasforge] audit write failed: ${err.message}`));
+    }
+  };
+}

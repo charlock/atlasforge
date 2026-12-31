@@ -1,0 +1,92 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+// services/api/src -> repo root is three levels up.
+const repoRoot = path.resolve(here, '..', '..', '..');
+
+function intEnv(env, name, fallback) {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function boolEnv(env, name, fallback) {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  return ['1', 'true', 'yes', 'on'].includes(String(raw).toLowerCase());
+}
+
+function firstExisting(candidates) {
+  return candidates.find((p) => p && existsSync(p)) ?? candidates[0] ?? null;
+}
+
+/**
+ * All configuration comes from the environment. No secret has a default:
+ * when DATABASE_URL / S3 credentials are absent the service runs in an
+ * explicitly-labelled degraded mode instead of pretending to be healthy.
+ */
+export function loadConfig(env = process.env) {
+  const s3Endpoint = env.S3_ENDPOINT || null;
+  const s3AccessKeyId = env.S3_ACCESS_KEY_ID || env.RUSTFS_ACCESS_KEY || null;
+  const s3SecretAccessKey = env.S3_SECRET_ACCESS_KEY || env.RUSTFS_SECRET_KEY || null;
+
+  const manifestCandidates = [
+    env.BASEMAP_MANIFEST_PATH || null,
+    path.join(repoRoot, 'deploy', 'data', 'basemap-packages.json'),
+    path.resolve(process.cwd(), 'deploy', 'data', 'basemap-packages.json'),
+    '/app/deploy-data/basemap-packages.json',
+  ].filter(Boolean);
+
+  const pmtilesCandidates = [
+    env.PMTILES_DIR || null,
+    path.join(repoRoot, 'deploy', 'data', 'pmtiles'),
+    '/app/deploy-data/pmtiles',
+  ].filter(Boolean);
+
+  return {
+    host: env.HOST || '0.0.0.0',
+    port: intEnv(env, 'PORT', 3000),
+    version: env.ATLASFORGE_VERSION || '0.1.0-phase0',
+    databaseUrl: env.DATABASE_URL || null,
+    autoMigrate: boolEnv(env, 'AUTO_MIGRATE', true),
+    bootstrapKey: env.ATLASFORGE_BOOTSTRAP_KEY || null,
+    bootstrapTenant: env.ATLASFORGE_BOOTSTRAP_TENANT || 'default',
+    bootstrapScopes: env.ATLASFORGE_BOOTSTRAP_SCOPES
+      ? env.ATLASFORGE_BOOTSTRAP_SCOPES.split(',').map((s) => s.trim()).filter(Boolean)
+      : null, // null -> all known scopes (see auth.mjs)
+    bootstrapDailyQuota: intEnv(env, 'ATLASFORGE_BOOTSTRAP_DAILY_QUOTA', 100000),
+    corsOrigins: (env.CORS_ORIGINS || '*').split(',').map((s) => s.trim()).filter(Boolean),
+    bodyLimitBytes: intEnv(env, 'BODY_LIMIT_BYTES', 1024 * 1024),
+    perMinuteLimit: intEnv(env, 'PER_MINUTE_LIMIT', 600),
+    martinPublicUrl: (env.MARTIN_PUBLIC_URL || 'http://localhost:3001').replace(/\/$/, ''),
+    basemapManifestPath: firstExisting(manifestCandidates),
+    // Single-package manifest produced by the basemap build pipeline
+    // (deploy/data/basemap/manifest.json); read when the packages list
+    // manifest above is empty.
+    basemapPackageManifestPath: firstExisting([
+      env.BASEMAP_PACKAGE_MANIFEST_PATH || null,
+      path.join(repoRoot, 'deploy', 'data', 'basemap', 'manifest.json'),
+      '/app/deploy-data/basemap/manifest.json',
+    ].filter(Boolean)),
+    pmtilesDir: firstExisting(pmtilesCandidates),
+    s3: {
+      endpoint: s3Endpoint,
+      // Presigned URLs are handed to browsers/clients, so they must be signed
+      // for a host the client can reach. Inside Compose the API talks to
+      // http://rustfs:9000 while clients use S3_PUBLIC_ENDPOINT.
+      publicEndpoint: (env.S3_PUBLIC_ENDPOINT || s3Endpoint || '').replace(/\/$/, '') || null,
+      region: env.S3_REGION || 'us-east-1',
+      bucket: env.S3_BUCKET || 'atlasforge-assets',
+      accessKeyId: s3AccessKeyId,
+      secretAccessKey: s3SecretAccessKey,
+      forcePathStyle: boolEnv(env, 'S3_FORCE_PATH_STYLE', true),
+      autoCreateBucket: boolEnv(env, 'S3_AUTO_CREATE_BUCKET', false),
+      presignExpiresSeconds: Math.min(intEnv(env, 'S3_PRESIGN_EXPIRES_SECONDS', 900), 3600),
+      maxAssetBytes: intEnv(env, 'MAX_ASSET_BYTES', 512 * 1024 * 1024),
+      configured: Boolean(s3Endpoint && s3AccessKeyId && s3SecretAccessKey),
+    },
+  };
+}

@@ -1,0 +1,81 @@
+name: CI
+
+# AtlasForge CI: node unit tests + API smoke + demo build + PMTiles verify.
+# Assumes the coordinator-integrated npm workspaces layout with root scripts:
+#   npm test   -> unit tests across workspaces
+#   npm run build -> build packages + demo
+#   npm run smoke -> API smoke test (boots the stack pieces it needs itself)
+# The PMTiles step is dependency-free (python3 stdlib) and also runs locally:
+#   python3 pipeline/verify_pmtiles.py deploy/data/pmtiles/lujiazui-sample.pmtiles
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: unit tests + build + smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install (npm workspaces)
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build (packages + demo)
+        run: npm run build
+
+      - name: API smoke
+        run: npm run smoke
+
+  pmtiles:
+    name: basemap package verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify bundled sample PMTiles (header/directory/MVT)
+        run: python3 pipeline/verify_pmtiles.py deploy/data/pmtiles/lujiazui-sample.pmtiles
+
+      - name: Manifest sha256 matches the package
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, pathlib, sys
+          manifest = json.loads(pathlib.Path(
+              "deploy/data/basemap/manifest.json").read_text(encoding="utf-8"))
+          pkg = pathlib.Path("deploy/data/pmtiles") / manifest["file"]
+          digest = hashlib.sha256(pkg.read_bytes()).hexdigest()
+          if digest != manifest["sha256"]:
+              sys.exit(f"sha256 mismatch: manifest={manifest['sha256']} actual={digest}")
+          print(f"manifest ok: {manifest['name']} {manifest['version']} "
+                f"tiles={manifest['tileCount']} zoom={manifest['minZoom']}-{manifest['maxZoom']}")
+          EOF
+
+      - name: Style/manifest JSON validity + pipeline shell syntax
+        run: |
+          python3 -m json.tool deploy/data/basemap/style.json > /dev/null
+          python3 -m json.tool deploy/data/basemap/manifest.json > /dev/null
+          bash -n pipeline/build-basemap.sh
+          pipeline/build-basemap.sh --name ci-check --area shanghai --dry-run

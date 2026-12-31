@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AtlasForge 演示 · 陆家嘴</title>
+<link rel="stylesheet" href="./dist/main.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2937; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e5e7eb; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .sub { font-size: 12px; color: #6b7280; }
+  #banner { display: none; padding: 8px 16px; background: #fef3c7; color: #92400e; font-size: 13px; border-bottom: 1px solid #f59e0b; }
+  #banner.show { display: block; }
+  main { display: flex; height: calc(100vh - 92px); }
+  #map { flex: 1; min-width: 0; }
+  aside { width: 340px; border-left: 1px solid #e5e7eb; display: flex; flex-direction: column; }
+  aside section { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }
+  aside h2 { font-size: 13px; margin: 0 0 8px; color: #374151; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+  button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+  label.chk { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
+  #results { font-size: 13px; min-height: 44px; }
+  #results .empty { color: #9ca3af; }
+  #results li { margin: 3px 0; }
+  #log { flex: 1; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.6; padding: 10px 14px; background: #f9fafb; white-space: pre-wrap; word-break: break-all; }
+  footer { padding: 6px 16px; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; }
+  @media (max-width: 760px) {
+    main { flex-direction: column; height: auto; }
+    #map { height: 55vh; }
+    aside { width: auto; border-left: none; }
+    #log { max-height: 220px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>AtlasForge 演示</h1>
+  <span class="sub">第 0 期 · MapLibre 主引擎 · Scene JSON · 点选 / 框选 / 事件 hook（陆家嘴示例场景，WGS84）</span>
+</header>
+<div id="banner" role="alert"></div>
+<main>
+  <div id="map" aria-label="地图"></div>
+  <aside>
+    <section>
+      <h2>交互</h2>
+      <div class="row">
+        <button id="btn-box" type="button">框选模式</button>
+        <label class="chk"><input type="checkbox" id="chk-append"> 追加</label>
+        <label class="chk"><input type="checkbox" id="chk-invert"> 反选</label>
+        <button id="btn-clear" type="button">清除选择</button>
+        <button id="btn-api" type="button">查底图清单(API)</button>
+      </div>
+      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">点选标注/路径/区域，或开启框选后拖拽画框。access_key 可经 URL 参数 <code>?access_key=</code> 传入（只读低配额）。</p>
+    </section>
+    <section>
+      <h2>点选 / 框选结果</h2>
+      <div id="results"><span class="empty">尚未选择</span></div>
+    </section>
+    <section style="border-bottom:none;padding-bottom:4px"><h2>事件日志（含中间件审计）</h2></section>
+    <div id="log"></div>
+  </aside>
+</main>
+<footer>底图数据 © OpenStreetMap contributors（ODbL）· 示例坐标为陆家嘴地标近似位置 · 断网可开（全部资源同源）</footer>
+<script type="module" src="./dist/main.js"></script>
+</body>
+</html>

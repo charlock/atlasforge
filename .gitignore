@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+*.log
+deploy/data/pmtiles/*.pmtiles
+!deploy/data/pmtiles/lujiazui-sample.pmtiles
+pipeline/*.jar
+pipeline/*.pbf
+.DS_Store
+__pycache__/
