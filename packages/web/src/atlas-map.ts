@@ -8,8 +8,11 @@
  * 第 2 期：拓扑判定/缓冲/最近/路径/等时圈（真实调后端并绘制结果）、
  * 围栏渲染与 SSE 事件订阅、轨迹真实采样渲染（gap 断开不插值）与
  * 回放（按采样时刻推进）、富资源类别注册/分类图层/筛选/点选详情。
- * 第 3 期能力（Cesium 真三维、DEM 地形）只留方法桩，
- * 调用即抛 NotImplementedError 明示，不假装可用。
+ * 第 3 期：CesiumJS 真三维懒加载（loadCesiumPlugin，独立 chunk、
+ * 同源静态资源、椭球地形/无影像明示降级）、2D/3D 切换与相机同步、
+ * Scene 四类对象双引擎共用、3D Tiles 加载（load3DTiles）。
+ * DEM 真地形数据未供给：setTerrain 只控制垂直夸张并明示椭球地形，
+ * 不假装有真实高程。
  *
  * 降级契约（设计第 10 章错误恢复）：
  * - 底图样式加载失败：自动切空样式继续渲染对象层，onError + map:error
@@ -23,7 +26,6 @@ import type { Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl
 import {
   AtlasClient,
   EventBus,
-  NotImplementedError,
   assertScene,
   selectObjectsByBBox,
   validateScene,
@@ -88,6 +90,9 @@ import {
   topologyResultToGeoJSON,
   trackToGeoJSON,
 } from "./phase2.js";
+import type {
+  AtlasCesiumView, CesiumPluginOptions, LoadedTilesetInfo,
+} from "./cesium-view.js";
 import {
   aggregateRenderLayerIds,
   aggregateSourceId,
@@ -121,6 +126,21 @@ export interface AtlasMapOptions {
   /** 错误/降级回调（横幅明示由业务方呈现）；同时发 map:error 事件。 */
   onError?: (error: MapErrorPayload) => void;
   attribution?: string;
+  /** Cesium 插件默认选项（baseUrl 等）；loadCesiumPlugin 入参优先。 */
+  cesium?: CesiumPluginOptions;
+  /** 2D/3D 视图切换回调（core 事件表无此类型，业务经此感知）。 */
+  onViewModeChange?: (mode: AtlasViewMode) => void;
+}
+
+/** 视图模式：2d=MapLibre，3d=Cesium 真三维。 */
+export type AtlasViewMode = "2d" | "3d";
+
+export interface TerrainState {
+  enabled: boolean;
+  exaggeration: number;
+  /** 当前地形口径：无 DEM 数据供给时恒为椭球地形，明示不冒充。 */
+  terrain: "ellipsoid";
+  note: string;
 }
 
 export interface DegradationState {
@@ -299,6 +319,14 @@ export class AtlasMap {
   private hiddenResourceCategories = new Set<string>();
   private streamControllers = new Set<AbortController>();
   private boundHoverLayers = new Set<string>();
+  private cesiumView: AtlasCesiumView | null = null;
+  private cesiumContainer: HTMLDivElement | null = null;
+  private cesiumLoading: Promise<AtlasCesiumView> | null = null;
+  private viewMode: AtlasViewMode = "2d";
+  private terrainState: TerrainState = {
+    enabled: false, exaggeration: 1, terrain: "ellipsoid",
+    note: "未启用地形夸张；三维为椭球地形，无 DEM 高程数据",
+  };
   private readyPromise: Promise<DegradationState>;
   private resolveReady!: (state: DegradationState) => void;
   private destroyed = false;
@@ -480,17 +508,13 @@ export class AtlasMap {
     const addedIds: string[] = [];
     const skipped: { id: string; reason: string }[] = [];
     for (const obj of objects) {
-      if (obj.type === "model") {
-        skipped.push({
-          id: obj.id,
-          reason: "glTF 真三维渲染为第 3 期能力，当前明示不渲染（摆放参数可存要素 properties）",
-        });
-        continue;
-      }
+      // model 与其它三类同等存储：2D 以标注针呈现位置，
+      // 3D（Cesium）按 asset/heading/scale 渲染 glTF 真模型。
       this.objects.set(obj.id, obj);
       addedIds.push(obj.id);
     }
     if (this.styleReady) this.renderObjects();
+    this.syncCesiumObjects();
     return { addedIds, skipped };
   }
 
@@ -502,6 +526,7 @@ export class AtlasMap {
       this.markers.delete(id);
     }
     if (this.styleReady) this.renderObjects();
+    this.syncCesiumObjects();
   }
 
   clearSceneObjects(): void {
@@ -630,6 +655,10 @@ export class AtlasMap {
     this.overlays.clear();
     for (const marker of this.markers.values()) marker.remove();
     this.markers.clear();
+    this.cesiumView?.destroy();
+    this.cesiumView = null;
+    this.cesiumContainer?.remove();
+    this.cesiumContainer = null;
     this.bus.clear();
     this.map.remove();
   }
@@ -1717,13 +1746,188 @@ export class AtlasMap {
     for (const id of Object.values(ids)) this.bindHoverCursor(id);
   }
 
-  /** 第 1/3 期：DEM 地形开关（场景配置驱动）。 */
-  setTerrain(_enabled: boolean, _exaggeration?: number): never {
-    throw new NotImplementedError("DEM 地形", "第 1/3 期");
+  /**
+   * 地形开关：当前无 DEM 数据供给，三维恒为椭球地形；enabled 只
+   * 控制垂直夸张（作用于 3D Tiles/模型高度呈现），返回状态明示
+   * 口径，不假装有真实高程。DEM 供给后在此接 terrainProvider。
+   */
+  setTerrain(enabled: boolean, exaggeration = 1): TerrainState {
+    this.terrainState = {
+      enabled,
+      exaggeration: enabled ? exaggeration : 1,
+      terrain: "ellipsoid",
+      note: enabled
+        ? `垂直夸张 ${exaggeration}× 已应用；地形为椭球（无 DEM 高程数据，明示）`
+        : "地形夸张关闭；三维为椭球地形，无 DEM 高程数据",
+    };
+    this.cesiumView?.setVerticalExaggeration(this.terrainState.exaggeration);
+    return { ...this.terrainState };
   }
-  /** 第 3 期：CesiumJS 真三维插件懒加载（与 MapLibre 共用 Scene）。 */
-  loadCesiumPlugin(): never {
-    throw new NotImplementedError("Cesium 真三维插件", "第 3 期");
+
+  getTerrainState(): TerrainState {
+    return { ...this.terrainState };
+  }
+
+  /**
+   * 懒加载 CesiumJS 真三维插件（独立 chunk，不进默认包；与
+   * MapLibre 共用同一份 Scene 对象集）。baseUrl 为 Cesium 静态
+   * 资源同源目录（Workers/Assets/Widgets），可经构造选项 cesium
+   * 预置。重复调用返回同一视图。加载失败抛错并经 onError 明示，
+   * 2D 不受影响。
+   */
+  async loadCesiumPlugin(
+    options: Partial<CesiumPluginOptions> = {},
+  ): Promise<AtlasCesiumView> {
+    if (this.cesiumView) return this.cesiumView;
+    if (this.cesiumLoading) return this.cesiumLoading;
+    const merged: CesiumPluginOptions = {
+      ...this.options.cesium,
+      ...options,
+    } as CesiumPluginOptions;
+    if (!merged.baseUrl) {
+      throw new Error(
+        "loadCesiumPlugin 需要 baseUrl（Cesium 静态资源同源目录，" +
+        "如 \"./cesium/\"），经构造选项 cesium.baseUrl 或本方法入参传入");
+    }
+    this.cesiumLoading = (async () => {
+      const container = merged.container ?? this.ensureCesiumContainer();
+      const { AtlasCesiumView } = await import("./cesium-view.js");
+      const view = await AtlasCesiumView.create({
+        ...merged,
+        container,
+        verticalExaggeration:
+          merged.verticalExaggeration ?? this.terrainState.exaggeration,
+        onPick: (objectId, lngLat) => {
+          merged.onPick?.(objectId, lngLat);
+          const obj = this.objects.get(objectId);
+          if (obj && obj.selectable !== false) {
+            void this.emitWithSelection("feature:click", {
+              lngLat, features: [this.objectToFeature(obj)],
+            });
+          }
+        },
+        onError: (message) => {
+          merged.onError?.(message);
+          this.reportError({
+            kind: "other", message,
+            degraded: this.degradation.basemap !== "ok",
+          });
+        },
+      });
+      this.cesiumView = view;
+      const result = view.setSceneObjects(this.getSceneObjects());
+      for (const skipped of result.skipped) {
+        this.reportError({
+          kind: "other",
+          message: `三维视图跳过对象 ${skipped.id}：${skipped.reason}`,
+          degraded: true,
+        });
+      }
+      if (this.viewMode !== "3d") this.setCesiumVisible(false);
+      return view;
+    })();
+    try {
+      return await this.cesiumLoading;
+    } catch (error) {
+      this.cesiumLoading = null;
+      const message = `Cesium 三维插件加载失败，已保持 2D：${
+        error instanceof Error ? error.message : String(error)}`;
+      this.reportError({
+        kind: "other", message,
+        degraded: this.degradation.basemap !== "ok",
+      });
+      throw new Error(message);
+    }
+  }
+
+  getCesiumView(): AtlasCesiumView | null {
+    return this.cesiumView;
+  }
+
+  getViewMode(): AtlasViewMode {
+    return this.viewMode;
+  }
+
+  /**
+   * 2D/3D 切换：切 3D 时按当前 MapLibre 相机（中心/朝向/俯仰/
+   * 尺度近似换算，口径见 cesium-camera.ts）定位 Cesium；切回 2D
+   * 时按 Cesium 相机回写 MapLibre。Scene 对象双引擎共用不丢失。
+   * 切 3D 前未加载插件时自动懒加载（需已配置 cesium.baseUrl）。
+   */
+  async setViewMode(mode: AtlasViewMode): Promise<AtlasViewMode> {
+    if (mode === this.viewMode && (mode === "2d" || this.cesiumView)) {
+      return this.viewMode;
+    }
+    if (mode === "3d") {
+      const view = await this.loadCesiumPlugin();
+      view.setSceneObjects(this.getSceneObjects());
+      this.setCesiumVisible(true);
+      view.resize();
+      const center = this.map.getCenter();
+      view.applyMapLibreCamera({
+        center: [center.lng, center.lat],
+        zoom: this.map.getZoom(),
+        pitch: this.map.getPitch(),
+        bearing: this.map.getBearing(),
+      }, { viewportHeightPx: this.containerEl.clientHeight || 800 });
+    } else if (this.cesiumView) {
+      const camera = this.cesiumView.readMapLibreCamera({
+        viewportHeightPx: this.containerEl.clientHeight || 800,
+      });
+      this.setCesiumVisible(false);
+      this.map.jumpTo({
+        center: camera.center as [number, number],
+        zoom: camera.zoom,
+        pitch: camera.pitch ?? 0,
+        bearing: camera.bearing ?? 0,
+      });
+    }
+    this.viewMode = mode;
+    this.options.onViewModeChange?.(mode);
+    return mode;
+  }
+
+  /**
+   * 加载 3D Tiles（同源 tileset.json URL）。插件未加载时先懒加载
+   * （需 cesium.baseUrl 已配置）；失败抛错明示。
+   */
+  async load3DTiles(url: string): Promise<LoadedTilesetInfo> {
+    const view = await this.loadCesiumPlugin();
+    return view.load3DTiles(url);
+  }
+
+  remove3DTiles(url: string): boolean {
+    return this.cesiumView?.remove3DTiles(url) ?? false;
+  }
+
+  private ensureCesiumContainer(): HTMLDivElement {
+    if (!this.cesiumContainer) {
+      const el = document.createElement("div");
+      el.className = "atlas-cesium-container";
+      el.style.cssText =
+        "position:absolute;inset:0;z-index:3;display:none";
+      this.containerEl.appendChild(el);
+      this.cesiumContainer = el;
+    }
+    return this.cesiumContainer;
+  }
+
+  private setCesiumVisible(visible: boolean): void {
+    if (this.cesiumContainer) {
+      this.cesiumContainer.style.display = visible ? "block" : "none";
+    }
+  }
+
+  private syncCesiumObjects(): void {
+    if (!this.cesiumView) return;
+    const result = this.cesiumView.setSceneObjects(this.getSceneObjects());
+    for (const skipped of result.skipped) {
+      this.reportError({
+        kind: "other",
+        message: `三维视图跳过对象 ${skipped.id}：${skipped.reason}`,
+        degraded: true,
+      });
+    }
   }
 
   // ---------- 内部实现：图层渲染 ----------
@@ -2037,7 +2241,8 @@ export class AtlasMap {
   private renderMarkers(objects: SceneObject[]): void {
     const wanted = new Set<string>();
     for (const obj of objects) {
-      if (obj.type !== "marker") continue;
+      // marker 与 model 在 2D 均以标注针呈现（model 真模型在 3D 渲染）
+      if (obj.type !== "marker" && obj.type !== "model") continue;
       wanted.add(obj.id);
       const existing = this.markers.get(obj.id);
       if (existing) {
@@ -2045,7 +2250,8 @@ export class AtlasMap {
         continue;
       }
       const el = document.createElement("div");
-      el.className = "atlas-marker";
+      el.className = obj.type === "model"
+        ? "atlas-marker atlas-marker-model" : "atlas-marker";
       el.dataset.atlasId = obj.id;
       el.setAttribute("role", "button");
       el.setAttribute("aria-label", obj.label ?? obj.id);
@@ -2292,6 +2498,7 @@ export const ATLAS_MAP_CSS = `
 .atlas-marker{display:flex;flex-direction:column;align-items:center;cursor:pointer;transform:translateY(2px)}
 .atlas-marker-pin{width:16px;height:16px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 .atlas-marker-label{margin-top:3px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.92);color:#1f2937;font-size:12px;line-height:1.5;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.atlas-marker-model .atlas-marker-pin{border-radius:4px;transform:rotate(45deg)}
 .atlas-marker-selected .atlas-marker-pin{background:#f59e0b!important;outline:2px solid #b45309}
 .atlas-marker-selected .atlas-marker-label{background:#fef3c7;font-weight:600}
 .atlas-boxselect{position:absolute;border:1.5px dashed #2563eb;background:rgba(37,99,235,.14);pointer-events:none;z-index:5}

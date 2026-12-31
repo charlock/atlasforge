@@ -8,8 +8,10 @@
 
 | 组件 | 用途 | 许可证 | 再分发注意 |
 |---|---|---|---|
-| MapLibre GL JS / Native | Web / 移动渲染引擎 | BSD-3-Clause | 保留版权声明即可 |
-| CesiumJS | 真三维插件（懒加载） | Apache-2.0 | 保留声明；Cesium ion 在线服务不进私有化包 |
+| MapLibre GL JS | Web 渲染引擎 | BSD-3-Clause | 保留版权声明即可 |
+| MapLibre Native | 移动渲染引擎 | BSD-2-Clause | 保留版权声明即可（2026-12-31 D3 核查更正：此前误记 BSD-3） |
+| @maplibre/maplibre-react-native | 移动 RN 绑定（暂定线，D3 未定案） | MIT | 保留声明；真机定案后锁定版本复核 |
+| CesiumJS 1.148.1 | 真三维插件（懒加载，第 3 期已集成） | Apache-2.0 | 保留声明；Cesium ion 在线服务不进私有化包，token 显式清空 |
 | PostgreSQL | 数据底座 | PostgreSQL License | 保留声明 |
 | PostGIS | 空间扩展 | GPL-2.0+ | 以独立进程/扩展方式使用与分发，不静态链接进自研代码；交付附源码获取说明 |
 | pgRouting | 路径规划/等时圈 | GPL-2.0+ | 同 PostGIS：独立扩展分发，附源码获取说明 |

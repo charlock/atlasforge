@@ -119,6 +119,16 @@
       <p style="font-size:12px;color:#6b7280;margin:8px 0 0">全部走真实后端 API；路网为陆家嘴真实道路走向的少量演示 LineString，非导航数据。轨迹为一组真实采样时刻的演示点（含一个 gap，断开不插值）。结果、engine 与 note 口径在下方明示，错误不吞。</p>
       <div id="p2-log" data-testid="p2-log">第 2 期演示日志：填 access_key 后点上方按钮。</div>
     </section>
+    <section id="p3-section">
+      <h2>第 3 期三维演示（Cesium 真三维）</h2>
+      <div class="row">
+        <button id="btn-view-3d" data-testid="view-3d-btn" type="button">切换到 3D</button>
+        <button id="btn-tiles3d" data-testid="tiles3d-btn" type="button">加载 3D Tiles 样例</button>
+        <button id="btn-fly-3d" data-testid="fly-3d-btn" type="button">三维飞到陆家嘴</button>
+      </div>
+      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">Cesium 懒加载独立 chunk、同源静态资源、零境外请求、无 ion token；地形为椭球（无 DEM 高程）、无影像底图（纯色地表），明示降级。Scene 标注/路径/区域/glTF 模型与 2D 共用同一份对象，切换不丢；3D Tiles 为陆家嘴地标体块样例（近似坐标/真实高度量级，示意几何）。</p>
+      <div id="p3-log" data-testid="p3-log" style="max-height:120px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">三维日志：点「切换到 3D」懒加载 Cesium。</div>
+    </section>
     <section>
       <h2>点选 / 框选结果</h2>
       <div id="results"><span class="empty">尚未选择</span></div>

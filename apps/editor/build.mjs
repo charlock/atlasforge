@@ -36,11 +36,17 @@ const result = await build({
   target: ["es2022"],
   outdir: dist,
   entryNames: "main-[hash]",
+  // 第 3 期：Cesium 经 SDK 动态 import，splitting 切独立 chunk 懒加载，
+  // 不进编辑器默认包；minify 同 demo。chunk 指纹命名走 nginx immutable。
+  minify: true,
+  splitting: true,
+  chunkNames: "chunk-[hash]",
   define: { __ATLAS_WORKER_FILE__: JSON.stringify(workerFile) },
   alias: {
     "@atlasforge/core": join(here, "../../packages/core/src/index.ts"),
     "@atlasforge/web": join(here, "../../packages/web/src/index.ts"),
     "maplibre-gl": dirname(require.resolve("maplibre-gl/package.json")),
+    "cesium": dirname(require.resolve("cesium/package.json")),
   },
   logLevel: "info",
   metafile: true,

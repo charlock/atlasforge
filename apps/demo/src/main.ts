@@ -83,7 +83,7 @@ const demoScene: Scene = {
         [121.5000, 31.2315], [121.4965, 31.2345], [121.4970, 31.2410],
       ]] },
     { id: "demo-model", type: "model", asset: "gltf/demo-tower@1",
-      position: [121.5025, 31.2375], label: "示例模型（第 1/3 期渲染）", heading: 45 },
+      position: [121.5025, 31.2375], label: "示例塔楼模型（3D 渲染）", heading: 45, scale: 1 },
   ],
 };
 
@@ -120,6 +120,9 @@ async function main(): Promise<void> {
     if (!("glyphs" in basemapStyle)) {
       showBanner("标注文字降级：样例底图包未含 glyph 字体，道路名/地名/POI 文字不显示；几何底图与对象层正常。");
       log("glyphs 缺失（样例包已知降级）：标注文字不显示，几何图层不受影响");
+    } else {
+      // 第 3 期 glyph 生产字体已供给：不显示降级横幅，标注文字正常渲染
+      log(`glyphs 已供给（${String(basemapStyle.glyphs)}）：标注文字正常渲染`);
     }
   }
 
@@ -139,6 +142,12 @@ async function main(): Promise<void> {
     center: demoScene.camera!.center,
     zoom: demoScene.camera!.zoom,
     attribution: "© OpenStreetMap contributors",
+    // 第 3 期 Cesium：静态资源与样例资产全部同源（demo 构建拷贝）
+    cesium: {
+      baseUrl: new URL("./cesium/", window.location.href).href,
+      modelBaseUrl: new URL("./3d/models/", window.location.href).href,
+    },
+    onViewModeChange: (mode) => log(`视图切换：${mode}`),
     onError: (error) => {
       log(`map:error kind=${error.kind} degraded=${error.degraded} ${error.message}`);
       if (error.degraded) showBanner(`降级运行：${error.message}`);
@@ -181,6 +190,63 @@ async function main(): Promise<void> {
 
   const state = await atlas.ready();
   log(`地图就绪：basemap=${state.basemap} worker=${state.worker}`);
+
+  // 第 3 期三维演示：2D/3D 切换 + 3D Tiles 样例 + glTF Scene 模型
+  const p3LogEl = document.getElementById("p3-log")!;
+  const p3Log = (message: string) => {
+    p3LogEl.textContent += `\n${message}`;
+    p3LogEl.scrollTop = p3LogEl.scrollHeight;
+    log(message);
+  };
+  const btnView3d = document.getElementById("btn-view-3d") as HTMLButtonElement;
+  btnView3d.addEventListener("click", () => {
+    void (async () => {
+      const target = atlas.getViewMode() === "3d" ? "2d" : "3d";
+      btnView3d.disabled = true;
+      try {
+        const started = performance.now();
+        await atlas.setViewMode(target);
+        btnView3d.textContent = target === "3d" ? "切换回 2D" : "切换到 3D";
+        btnView3d.classList.toggle("active", target === "3d");
+        p3Log(`已切换到 ${target}（${Math.round(performance.now() - started)}ms，` +
+          "相机中心/朝向/俯仰近似同步，Scene 对象双引擎共用）");
+      } catch (error) {
+        p3Log(`三维切换失败（保持 2D）：${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        btnView3d.disabled = false;
+      }
+    })();
+  });
+  document.getElementById("btn-tiles3d")!.addEventListener("click", () => {
+    void (async () => {
+      try {
+        if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
+        btnView3d.textContent = "切换回 2D";
+        btnView3d.classList.add("active");
+        const url = new URL(
+          "./3d/3dtiles/lujiazui-sample/tileset.json",
+          window.location.href).href;
+        const info = await atlas.load3DTiles(url);
+        p3Log(`3D Tiles 样例已加载：${url} 包围球半径 ` +
+          `${info.boundingSphereRadiusMeters?.toFixed(0) ?? "?"}m（陆家嘴地标体块，示意几何）`);
+      } catch (error) {
+        p3Log(`3D Tiles 加载失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
+  });
+  document.getElementById("btn-fly-3d")!.addEventListener("click", () => {
+    void (async () => {
+      try {
+        if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
+        btnView3d.textContent = "切换回 2D";
+        btnView3d.classList.add("active");
+        atlas.getCesiumView()?.flyToCenter([121.5005, 31.2365], 2600, -42);
+        p3Log("三维相机飞到陆家嘴（range 2600m，俯仰 -42°）");
+      } catch (error) {
+        p3Log(`三维飞行失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
+  });
 
   // 交互按钮
   const btnBox = document.getElementById("btn-box") as HTMLButtonElement;

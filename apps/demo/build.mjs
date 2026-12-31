@@ -7,7 +7,7 @@
  */
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,19 +28,47 @@ const workerFile = `maplibre-gl-worker-${workerHash}.js`;
 await copyFile(workerSrc, join(dist, workerFile));
 console.log(`copied worker -> dist/${workerFile}`);
 
+// Cesium 静态资源同源供给（第 3 期）：Workers/Assets/Widgets/ThirdParty
+// 原样拷贝到 dist/cesium/，SDK 以 baseUrl "./cesium/" 加载，零境外请求。
+// Cesium 本体经动态 import 切独立 chunk（splitting），不进默认包。
+const cesiumBuild = join(dirname(require.resolve("cesium/package.json")),
+  "Build/Cesium");
+for (const dir of ["Workers", "Assets", "Widgets", "ThirdParty"]) {
+  await cp(join(cesiumBuild, dir), join(dist, "cesium", dir),
+    { recursive: true });
+}
+console.log("copied cesium static -> dist/cesium/{Workers,Assets,Widgets,ThirdParty}");
+
+// 三维样例资产（pipeline/make_sample_3d.py 生成，canonical 在
+// deploy/data）：拷贝到 dist/3d/ 同源供给，现有 nginx 静态规则即可
+// 服务，无需新 location（.b3dm/.glb 以 octet-stream 供给，fetch 可读）。
+const dataRoot = join(here, "../../deploy/data");
+await cp(join(dataRoot, "3dtiles"), join(dist, "3d/3dtiles"),
+  { recursive: true });
+await cp(join(dataRoot, "models"), join(dist, "3d/models"),
+  { recursive: true });
+console.log("copied sample 3d assets -> dist/3d/{3dtiles,models}");
+
 const result = await build({
   entryPoints: [join(here, "src/main.ts")],
   bundle: true,
+  // minify：Cesium chunk 未压缩约 11MB，压缩后约减半（gzip 再降）；
+  // 指纹命名保证缓存安全，main 同步受益。
+  minify: true,
   format: "esm",
   platform: "browser",
   target: ["es2022"],
   outdir: dist,
   entryNames: "main-[hash]",
+  // 代码分割：Cesium 动态 import 独立 chunk（指纹命名，immutable 缓存）
+  splitting: true,
+  chunkNames: "chunk-[hash]",
   define: { __ATLAS_WORKER_FILE__: JSON.stringify(workerFile) },
   alias: {
     "@atlasforge/core": join(here, "../../packages/core/src/index.ts"),
     "@atlasforge/web": join(here, "../../packages/web/src/index.ts"),
     "maplibre-gl": dirname(require.resolve("maplibre-gl/package.json")),
+    "cesium": dirname(require.resolve("cesium/package.json")),
   },
   logLevel: "info",
   metafile: true,

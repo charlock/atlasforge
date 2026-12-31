@@ -32,12 +32,12 @@ function collectUrls(style) {
   return urls;
 }
 
-test("样例 style.json: 变换后无相对 URL，sprite 文件真实存在，glyphs 缺失不指向空文件", () => {
+test("样例 style.json: 变换后无相对 URL，sprite/glyph 文件真实存在", () => {
   const stylePath = fileURLToPath(
     new URL("../../../deploy/data/basemap/style.json", import.meta.url));
   const raw = JSON.parse(readFileSync(stylePath, "utf8"));
-  // 样例包无真实 glyph PBF：字段必须缺失，不得指向不存在文件
-  assert.equal("glyphs" in raw, false);
+  // 第 3 期 glyph 生产字体已供给：字段存在且指向真实 PBF（见下）
+  assert.equal(raw.glyphs, "./glyphs/{fontstack}/{range}.pbf");
   const style = absolutizeStyleUrls(raw, BASE);
   const urls = collectUrls(style);
   assert.ok(urls.length >= 2, "至少 sprite + tiles");
@@ -51,6 +51,18 @@ test("样例 style.json: 变换后无相对 URL，sprite 文件真实存在，gl
   for (const f of ["sprite.json", "sprite.png", "sprite@2x.json", "sprite@2x.png"]) {
     assert.ok(existsSync(spritesDir + f), `缺失 sprite 文件 ${f}`);
   }
+  assert.equal(style.glyphs,
+    "https://maps.example.test/basemap/glyphs/{fontstack}/{range}.pbf");
+  // glyph PBF 真实存在：两 fontstack 的 ASCII/中文/空区间抽查
+  const glyphsDir = fileURLToPath(
+    new URL("../../../deploy/data/basemap/glyphs/", import.meta.url));
+  for (const stack of ["Noto Sans Regular", "Noto Sans Bold"]) {
+    for (const range of ["0-255", "19968-20223", "65280-65535"]) {
+      assert.ok(existsSync(`${glyphsDir}${stack}/${range}.pbf`),
+        `缺失 glyph 文件 ${stack}/${range}.pbf`);
+    }
+  }
+  assert.ok(existsSync(`${glyphsDir}LICENSE.txt`), "缺失 glyph LICENSE.txt");
   // 入参不被修改
   assert.equal(raw.sprite, "./sprites-v2/sprite");
 });

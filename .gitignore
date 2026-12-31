@@ -9,3 +9,6 @@ pipeline/*.pbf
 .DS_Store
 __pycache__/
 maps-demo-verify.png
+# glyph PBFs are generated (pipeline/build_glyphs.py), ~50MB, not in git;
+# deploy syncs them to the VPS basemap data dir.
+deploy/data/basemap/glyphs/**/*.pbf

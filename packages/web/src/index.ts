@@ -14,3 +14,11 @@ export type {
 export { AtlasClient, EventBus, NotImplementedError } from "@atlasforge/core";
 export * from "./layer.js";
 export * from "./phase2.js";
+// 第 3 期三维：纯逻辑（相机换算/Scene 描述符）静态导出；
+// Cesium 本体经 AtlasMap.loadCesiumPlugin 动态 import 独立 chunk。
+export * from "./cesium-camera.js";
+export * from "./cesium-scene.js";
+export type {
+  AtlasCesiumView, CesiumPluginOptions, CesiumRenderResult,
+  LoadedTilesetInfo,
+} from "./cesium-view.js";

@@ -1,0 +1,120 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  cesiumCameraToMapLibre,
+  heightToMetersPerPixel,
+  mapLibreCameraToCesium,
+  metersPerPixelToHeight,
+  metersPerPixelToZoom,
+  normalizeBearingDeg,
+  zoomToMetersPerPixel,
+} from "../dist/cesium-camera.js";
+import {
+  modelObjectFromProperties,
+  resolveModelAssetUrl,
+  sceneObjectToCesiumDescriptor,
+  sceneObjectsToCesiumDescriptors,
+} from "../dist/cesium-scene.js";
+
+test("相机换算：zoom↔地面分辨率↔高度往返一致", () => {
+  const mpp = zoomToMetersPerPixel(14.5, 31.2365);
+  assert.ok(Math.abs(metersPerPixelToZoom(mpp, 31.2365) - 14.5) < 1e-9);
+  const height = metersPerPixelToHeight(mpp, { viewportHeightPx: 900 });
+  assert.ok(Math.abs(
+    heightToMetersPerPixel(height, { viewportHeightPx: 900 }) - mpp) < 1e-9);
+  // 陆家嘴 z14.5 视口 900px：等效高度应在千米量级
+  assert.ok(height > 500 && height < 5000, `height=${height}`);
+});
+
+test("相机换算：MapLibre→Cesium→MapLibre 往返（中心/朝向/俯仰/zoom）", () => {
+  const camera = {
+    center: [121.5005, 31.2365], zoom: 14.5, pitch: 45, bearing: 30,
+  };
+  const cesium = mapLibreCameraToCesium(camera, { viewportHeightPx: 900 });
+  assert.deepEqual(cesium.center, camera.center);
+  assert.equal(cesium.headingDeg, 30);
+  assert.equal(cesium.pitchDeg, -45);
+  assert.ok(cesium.rangeMeters > cesium.equivalentHeightMeters);
+  const back = cesiumCameraToMapLibre(cesium, { viewportHeightPx: 900 });
+  assert.deepEqual(back.center, camera.center);
+  assert.ok(Math.abs(back.zoom - 14.5) < 1e-6);
+  assert.equal(back.pitch, 45);
+  assert.equal(back.bearing, 30);
+});
+
+test("相机换算：正俯视 pitch 0↔-90，超限俯仰钳制，朝向归一化", () => {
+  const top = mapLibreCameraToCesium(
+    { center: [121.5, 31.24], zoom: 13, pitch: 0, bearing: 370 });
+  assert.equal(top.pitchDeg, -90);
+  assert.equal(top.headingDeg, 10);
+  assert.equal(top.rangeMeters, top.equivalentHeightMeters);
+  const steep = cesiumCameraToMapLibre({
+    center: [121.5, 31.24], headingDeg: -190, pitchDeg: -2,
+    rangeMeters: 1000, equivalentHeightMeters: 100,
+  });
+  assert.equal(steep.pitch, 85); // Cesium 近水平视角回 2D 钳制明示
+  assert.equal(steep.bearing, 170);
+  assert.equal(normalizeBearingDeg(180), 180);
+  assert.equal(normalizeBearingDeg(-180), 180);
+});
+
+test("Scene→Cesium 描述符：四类对象全映射，area 环闭合", () => {
+  const descriptors = sceneObjectsToCesiumDescriptors([
+    { id: "m1", type: "marker", position: [121.4998, 31.2397],
+      label: "东方明珠", style: { color: "#dc2626" } },
+    { id: "p1", type: "path", coordinates: [[121.49, 31.24], [121.50, 31.24]] },
+    { id: "a1", type: "area", coordinates: [[
+      [121.49, 31.24], [121.50, 31.24], [121.50, 31.23]]] },
+    { id: "mod1", type: "model", asset: "gltf/demo-tower@1",
+      position: [121.5025, 31.2375], heading: 45, scale: 2 },
+  ], { modelBaseUrl: "./3d/models/" });
+  assert.deepEqual(descriptors.map((d) => d.kind),
+    ["marker", "path", "area", "model"]);
+  assert.equal(descriptors[0].label, "东方明珠");
+  const ring = descriptors[2].rings[0];
+  assert.deepEqual(ring[0], ring[ring.length - 1]);
+  assert.equal(descriptors[3].uri, "./3d/models/demo-tower.glb");
+  assert.equal(descriptors[3].headingDeg, 45);
+  assert.equal(descriptors[3].scale, 2);
+});
+
+test("model 资产解析口径：引用/路径/URL/resolver/无法解析明示跳过", () => {
+  const obj = { id: "x", type: "model", position: [121.5, 31.24],
+    asset: "gltf/demo-tower@1" };
+  assert.equal(resolveModelAssetUrl(obj, { modelBaseUrl: "/models" }),
+    "/models/demo-tower.glb");
+  assert.equal(resolveModelAssetUrl(obj, {}), null);
+  assert.equal(
+    resolveModelAssetUrl({ ...obj, asset: "https://example.test/a.glb" }, {}),
+    "https://example.test/a.glb");
+  assert.equal(
+    resolveModelAssetUrl({ ...obj, asset: "./assets/a.glb" }, {}),
+    "./assets/a.glb");
+  assert.equal(
+    resolveModelAssetUrl({ ...obj, asset: "uploads/tower.glb" },
+      { modelBaseUrl: "/models/" }),
+    "/models/tower.glb");
+  assert.equal(
+    resolveModelAssetUrl(obj, { assetResolver: () => null }), null);
+  const skipped = sceneObjectToCesiumDescriptor(obj, {});
+  assert.equal(skipped.kind, "skipped");
+  assert.match(skipped.reason, /无法解析/);
+});
+
+test("编辑器摆放 properties→ModelObject：assetRef/heading/scale 口径", () => {
+  const fromEditor = modelObjectFromProperties("f1", [121.501, 31.24], {
+    name: "塔楼", assetId: "asset-123", assetType: "gltf",
+    assetRef: "uploads/tower.glb", heading: 90, scale: 1.5,
+  });
+  assert.equal(fromEditor.asset, "uploads/tower.glb");
+  assert.equal(fromEditor.heading, 90);
+  assert.equal(fromEditor.scale, 1.5);
+  assert.equal(fromEditor.label, "塔楼");
+  const idOnly = modelObjectFromProperties("f2", [121.501, 31.24],
+    { assetId: "asset-9", heading: "bad", scale: -1 });
+  assert.equal(idOnly.asset, "asset:asset-9");
+  assert.equal(idOnly.heading, 0);
+  assert.equal(idOnly.scale, 1);
+  assert.equal(modelObjectFromProperties("f3", [121.501, 31.24], {}), null);
+  assert.equal(modelObjectFromProperties("f4", [121.501, 31.24], null), null);
+});

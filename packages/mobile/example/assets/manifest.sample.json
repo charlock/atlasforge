@@ -1,0 +1,44 @@
+{
+  "name": "lujiazui-sample",
+  "version": "2026.12.31",
+  "kind": "basemap-vector-pmtiles",
+  "crs": "EPSG:4326",
+  "crsNote": "WGS84 single package (decision D1); GCJ-02 would be a separate build-time package, never a runtime offset.",
+  "file": "lujiazui-sample.pmtiles",
+  "bytes": 1549334,
+  "sha256": "b728e31dfe5ee7fe6b872d4613067738f9f1f2ac8d5e6be8fca8eb3fd22b79e0",
+  "tileType": "mvt",
+  "tileCompression": "gzip",
+  "minZoom": 10,
+  "maxZoom": 14,
+  "bounds": [
+    121.4648438,
+    31.203405,
+    121.5307617,
+    31.25977
+  ],
+  "center": [
+    121.505,
+    31.2397
+  ],
+  "centerZoom": 14,
+  "tileCount": 16,
+  "style": "basemap/style.json",
+  "attribution": "© OpenStreetMap contributors",
+  "attributionHtml": "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors",
+  "license": "ODbL-1.0 (OpenStreetMap data); attribution required, share-alike applies to derived databases",
+  "source": "OpenFreeMap planet tileset (https://tiles.openfreemap.org/planet/20261227_080001_pt/{z}/{x}/{y}.pbf), build-time fetch; © OpenStreetMap contributors (ODbL), OpenMapTiles schema",
+  "generatedAt": "2026-12-31T08:35:54+00:00",
+  "sample": true,
+  "sampleNote": "Phase-0 sample around Lujiazui only (z10-z14, 16 tiles). Not a production basemap; cut real regional packages with pipeline/build-basemap.sh.",
+  "glyphs": {
+    "fontstacks": [
+      "Noto Sans Regular",
+      "Noto Sans Bold"
+    ],
+    "path": "basemap/glyphs/{fontstack}/{range}.pbf",
+    "coverage": "Latin/Greek/Cyrillic + CJK Ext A + CJK Unified + compat + fullwidth; Hangul not covered",
+    "license": "SIL OFL 1.1 (Noto Sans / Noto Sans CJK SC), see basemap/glyphs/LICENSE.txt",
+    "generator": "pipeline/build_glyphs.py"
+  }
+}

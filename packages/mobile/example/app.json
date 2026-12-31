@@ -1,0 +1,1 @@
+{"expo":{"android":{"package":"cn.satank.atlasforge.example"},"ios":{"bundleIdentifier":"cn.satank.atlasforge.example"},"name":"AtlasForge Mobile Example","orientation":"portrait","plugins":["@maplibre/maplibre-react-native"],"slug":"atlasforge-mobile-example","version":"0.1.0"}}

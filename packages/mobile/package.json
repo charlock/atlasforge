@@ -1,0 +1,57 @@
+{
+  "dependencies": {
+    "@atlasforge/core": "0.1.0"
+  },
+  "description": "AtlasForge 移动 SDK：离线包（pmtiles:// 本地源）/标注/离线查询/轨迹回放/事件 hook，暂定 React Native 线（D3 真机门禁未闭环，见 docs/MOBILE-D3.md）",
+  "devDependencies": {
+    "typescript": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./react-native": {
+      "import": "./dist/react-native/index.js",
+      "types": "./dist/react-native/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "example"
+  ],
+  "license": "UNLICENSED",
+  "main": "dist/index.js",
+  "name": "@atlasforge/mobile",
+  "peerDependencies": {
+    "@maplibre/maplibre-react-native": "^11.5.2",
+    "react": ">=19.1.0",
+    "react-native": ">=0.80.0"
+  },
+  "peerDependenciesMeta": {
+    "@maplibre/maplibre-react-native": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-native": {
+      "optional": true
+    }
+  },
+  "private": true,
+  "scripts": {
+    "bench": "npm run build && node bench.mjs",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.rn.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.rn.json --noEmit",
+    "typecheck:example": "tsc -p tsconfig.json && tsc -p tsconfig.rn.json && tsc -p example/tsconfig.json"
+  },
+  "type": "module",
+  "types": "dist/index.d.ts",
+  "version": "0.1.0"
+}
