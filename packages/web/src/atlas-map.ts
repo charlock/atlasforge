@@ -37,6 +37,7 @@ import {
   SCENE_SOURCE_ID,
   sceneObjectsToGeoJSON,
 } from "./geojson.js";
+import { absolutizeStyleUrls } from "./style-url.js";
 
 export interface AtlasMapOptions {
   container: string | HTMLElement;
@@ -137,9 +138,16 @@ export class AtlasMap {
 
     this.readyPromise = new Promise((resolve) => { this.resolveReady = resolve; });
 
+    // MapLibre v6 要求 sprite/glyphs 为绝对 URL；底图包 style.json
+    // 只写相对路径以便换域名/内网部署，这里按样式文件地址统一
+    // 绝对化（sprite/glyphs/tiles/url/data），不写死主机名。
+    const styleBase = typeof options.style === "string"
+      ? new URL(options.style, window.location.href).href
+      : window.location.href;
     this.map = new maplibregl.Map({
       container: el,
       style: options.style,
+      transformStyle: (_previous, next) => absolutizeStyleUrls(next, styleBase),
       center: (options.center
         ? [options.center[0], options.center[1]]
         : [121.4998, 31.2397]) as [number, number],

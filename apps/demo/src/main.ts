@@ -84,20 +84,23 @@ const params = new URLSearchParams(window.location.search);
 const accessKey = params.get("access_key") ?? undefined;
 const basemapStyleUrl = params.get("style") ?? "/basemap/style.json";
 
-async function probeBasemap(url: string): Promise<boolean> {
+async function probeBasemap(url: string): Promise<Record<string, unknown> | null> {
   try {
     const res = await fetch(url, { method: "GET" });
-    if (!res.ok) return false;
+    if (!res.ok) return null;
     const json = await res.json().catch(() => null);
-    return !!json && typeof json === "object" && "version" in json;
+    return json && typeof json === "object" && "version" in json
+      ? json as Record<string, unknown>
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 async function main(): Promise<void> {
   log(`探测同源底图样式：${basemapStyleUrl}`);
-  const basemapOk = await probeBasemap(basemapStyleUrl);
+  const basemapStyle = await probeBasemap(basemapStyleUrl);
+  const basemapOk = basemapStyle !== null;
   if (!basemapOk) {
     showBanner(
       `底图样式 ${basemapStyleUrl} 不可用（流水线未供给或服务未启动），` +
@@ -105,6 +108,12 @@ async function main(): Promise<void> {
     log("底图缺失，明示降级为空底图（对象层继续）");
   } else {
     log("底图样式可用，加载同源底图");
+    // 样例包未含 glyph 字体时 style 无 glyphs 字段：标注文字降级明示，
+    // 不指向不存在的字体文件（几何图层与对象层不受影响）。
+    if (!("glyphs" in basemapStyle)) {
+      showBanner("标注文字降级：样例底图包未含 glyph 字体，道路名/地名/POI 文字不显示；几何底图与对象层正常。");
+      log("glyphs 缺失（样例包已知降级）：标注文字不显示，几何图层不受影响");
+    }
   }
 
   const atlas = new AtlasMap({
