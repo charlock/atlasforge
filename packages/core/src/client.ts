@@ -465,9 +465,15 @@ export class AtlasClient {
   topology<T = unknown>(
     operation: TopologyOperation, body: Record<string, unknown>,
   ): Promise<T> {
+    const norm = (v: unknown) => Array.isArray(v) && v.length === 2 &&
+      v.every((n) => typeof n === "number")
+      ? { type: "Point", coordinates: v } : v;
+    const normalized = { ...body };
+    if ("a" in normalized) normalized.a = norm(normalized.a);
+    if ("b" in normalized) normalized.b = norm(normalized.b);
     return this.requestData<T>(
       `/api/v1/topology/${encodeURIComponent(operation)}`,
-      { method: "POST", body });
+      { method: "POST", body: normalized });
   }
 
   topologyContains(input: TopologyPredicateInput): Promise<TopologyPredicateResult> {
