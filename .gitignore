@@ -8,3 +8,4 @@ pipeline/*.jar
 pipeline/*.pbf
 .DS_Store
 __pycache__/
+maps-demo-verify.png
