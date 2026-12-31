@@ -1,0 +1,61 @@
+# AtlasForge VPS 部署（vps318）
+
+容器部署，程序与数据目录 bind mount，复用 VPS 已有镜像，缺失基础镜像在 VPS 拉取钉版。
+
+## 目录布局
+
+```
+/data/atlasforge/
+  app/            程序目录（本仓库；deploy/ 为编排与网关配置）
+  data/           数据目录（bind mount 进容器）
+    postgis/      PostGIS 数据
+    rustfs/       RustFS 对象数据
+    pmtiles/      底图 PMTiles 包（Martin 只读供给）
+    basemap/      style.json / sprites / glyphs / manifest.json
+    assets/       预留（资产落地/导出）
+  certs/          预留（TLS 在 edge-nginx 终止，证书不放这里，见下）
+```
+
+密钥只在 VPS 本地 `app/deploy/.env`（权限 600）生成，不进仓。
+
+## 镜像
+
+| 服务 | 镜像 | 来源 |
+|---|---|---|
+| 网关/demo | nginx:1.30-alpine | 复用 VPS 已有 |
+| 对象存储 | rustfs/rustfs:1.0.6 | 复用 VPS 已有 |
+| PostGIS | imresamu/postgis:16-3.4 | VPS 新拉（官方镜像 amd64-only，此为多架构构建） |
+| 瓦片 | ghcr.io/maplibre/martin:v0.15.0 | VPS 新拉（arm64，钉版） |
+| API 构建 | node:24-alpine（v24.24.0） | VPS 新拉 |
+
+## 起服
+
+```bash
+cd /data/atlasforge/app
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.vps.yml \
+  --profile demo up -d
+curl http://127.0.0.1:18087/health
+```
+
+入口仅 `127.0.0.1:18087`（项目 nginx 网关：demo 静态 + `/api` + `/martin` + `/basemap` + 桶名路径预签名代理）。PostGIS/RustFS/Martin/API 不发布宿主机端口。
+
+## 公网入口（maps.satank.cn，已启用 2026-12-31）
+
+Cloudflare DNS 已解析到 VPS，edge-nginx 终止 TLS（CF Origin CA 证书，
+SAN maps.satank.cn，2041 到期）：证书原件在 `/data/atlasforge/certs/`
+（key 600），edge 使用副本 `/data/edge/nginx/certs/maps.pem|maps.key`。
+edge 模板 `maps.satank.cn` server 块经 `atlasforge-edge` 网络反代到
+项目网关 `atlasforge-gateway:80`；edge compose 已登记该网络
+（热加入 + 登记，下次 edge 重建自动生效）。CF SSL 模式未改动，
+公网实测 https 200 与证书匹配。
+
+`deploy/.env` 公开端点：`S3_PUBLIC_ENDPOINT=https://maps.satank.cn`
+（桶名路径直代理，勿加路径后缀）、
+`MARTIN_PUBLIC_URL=https://maps.satank.cn/martin`、
+`CORS_ORIGINS=https://maps.satank.cn`。
+
+## 代码更新
+
+当前以本地打包同步到 `app/`（rsync，排除 node_modules 与 .env）。
+后续可在 VPS 生成只读 Deploy Key 加到私仓后改为 `git pull` 更新；
+数据目录 `data/` 与 `.env` 不受代码更新影响。

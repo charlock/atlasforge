@@ -17,7 +17,9 @@ x-logging: &default-logging
 
 services:
   postgis:
-    image: postgis/postgis:16-3.4
+    # Official postgis/postgis is amd64-only; imresamu build is multi-arch
+    # (arm64 VPS verified). Same PostGIS 16-3.4.
+    image: imresamu/postgis:16-3.4
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-atlasforge}
@@ -50,14 +52,14 @@ services:
     healthcheck:
       # Port-listen probe only; deep S3/bucket health is reported by the
       # API at /health (checks.objectStorage).
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000'"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9000/health >/dev/null 2>&1 || wget -q --spider http://127.0.0.1:9000/ 2>/dev/null; test $? -ne 4"]
       interval: 15s
       timeout: 5s
       retries: 4
       start_period: 20s
 
   martin:
-    image: ghcr.io/maplibre/martin:latest
+    image: ghcr.io/maplibre/martin:v0.15.0
     restart: unless-stopped
     # Serves every *.pmtiles file in deploy/data/pmtiles (read-only).
     # Tile URL shape: http://<host>:<MARTIN_PORT>/<package-id>/{z}/{x}/{y}
@@ -71,7 +73,7 @@ services:
     networks: [atlasforge]
     logging: *default-logging
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3000'"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health >/dev/null 2>&1"]
       interval: 15s
       timeout: 5s
       retries: 4
@@ -119,13 +121,13 @@ services:
   #   docker compose --profile demo up -d
   # DEMO_DIST points at the built static output (relative to deploy/).
   demo:
-    image: nginx:1.27-alpine
+    image: nginx:1.30-alpine
     restart: unless-stopped
     profiles: ["demo"]
     volumes:
       - ${DEMO_DIST:-../apps/demo/dist}:/usr/share/nginx/html:ro
       - ./nginx/demo.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./data/basemap:/usr/share/nginx/html/basemap:ro
+      - ./data/basemap:/usr/share/nginx/basemap-data:ro
     ports:
       - "${DEMO_PORT:-8080}:80"
     depends_on: [api, martin]
