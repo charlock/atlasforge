@@ -447,8 +447,9 @@ export class AtlasMap {
       this.degradation.worker = "error";
       this.reportError({
         kind: "worker",
-        message: `MapLibre Worker 失败（可能被沙箱拦截）：${message}。` +
-          "瓦片解析受影响，第 0 期无主线程降级开关，明示降级运行",
+        message: `MapLibre Worker 加载失败：${message}。` +
+          "请检查 worker 文件同源供给、JavaScript MIME 与 CSP；" +
+          "瓦片解析受影响，明示降级运行",
         degraded: true,
         sourceId: event.sourceId,
       });

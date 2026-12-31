@@ -119,7 +119,7 @@ async function main(): Promise<void> {
         } as never,
     accessKey,
     apiBase: window.location.origin,
-    workerUrl: new URL("./maplibre-gl-worker.mjs", import.meta.url).href,
+    workerUrl: new URL("./maplibre-gl-worker.js", import.meta.url).href,
     center: demoScene.camera!.center,
     zoom: demoScene.camera!.zoom,
     attribution: "© OpenStreetMap contributors",
