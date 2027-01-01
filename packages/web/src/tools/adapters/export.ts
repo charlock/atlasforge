@@ -12,6 +12,7 @@ export default function createExportTool(ctx: ToolContext): ToolHandle {
     Local: "zhHans",
     Filename: String(ctx.options.filename ?? "atlasforge-map"),
     download: true,
+    useSaveFilePicker: false,
     onExport: (result: unknown) => ctx.emit("export:done", result),
     AllowedSizes: ["A4", "A3", "B4", "B3"] as never,
   } as unknown as ConstructorParameters<typeof MaplibreExportControl>[0]);
