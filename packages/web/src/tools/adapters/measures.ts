@@ -2,8 +2,10 @@
 import * as MeasuresModule from "maplibre-gl-measures";
 
 // UMD 包经 esbuild 打包后默认导出可能嵌套一层，适配层内吸收
-const MeasuresControl = ((MeasuresModule as { default?: unknown }).default ??
-  MeasuresModule) as typeof import("maplibre-gl-measures").default;
+const unwrap = (m: unknown): unknown =>
+  typeof m === "function" ? m
+  : unwrap((m as { default?: unknown }).default ?? m);
+const MeasuresControl = unwrap(MeasuresModule) as typeof import("maplibre-gl-measures").default;
 import type { ToolContext, ToolHandle } from "../registry.js";
 
 export default function createMeasuresTool(ctx: ToolContext): ToolHandle {
