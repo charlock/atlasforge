@@ -559,6 +559,11 @@ async function refreshLayers(selectFirst = false): Promise<void> {
       const fresh = layers.find((l) => l.id === currentLayer!.id);
       if (fresh) currentLayer = fresh;
       renderLayerList();
+      // 快照清单的「（当前发布）」标记取自 currentLayer.
+      // currentSnapshotVersion，图层刷新换了新对象必须连带重渲染
+      // 清单，否则标记停在旧版（publish 后先刷清单再刷图层即此坑，
+      // 要等回收等下一次清单刷新才对）。
+      renderSnapshotList();
     }
   } catch (error) {
     setConn("err", "连接失败 / 密钥无效（见状态栏）");
@@ -762,9 +767,14 @@ async function refreshSnapshots(
 
 async function publish(): Promise<void> {
   if (!currentLayer) { setStatus("先选择图层", true); return; }
+  const layer = currentLayer;
   const note = ($("publish-note") as HTMLInputElement).value.trim();
   try {
-    const snap = await client.publishLayer(currentLayer.id, note || undefined);
+    const snap = await client.publishLayer(layer.id, note || undefined);
+    // 发布响应即权威当前版：先同步本地标记再刷清单，首帧渲染就对，
+    // 且后续 refreshLayers 万一失败标记也不停旧版（它成功时以服务端
+    // 值覆盖同一字段并重渲染清单，双保险）。
+    layer.currentSnapshotVersion = snap.version;
     setStatus(`快照已发布：v${snap.version}（${snap.featureCount ?? "?"} 要素，id=${snap.id}）`);
     await refreshSnapshots();
     await refreshLayers();
@@ -775,11 +785,18 @@ async function publish(): Promise<void> {
 
 async function rollback(version: number): Promise<void> {
   if (!currentLayer) return;
+  const layer = currentLayer;
   try {
-    await client.rollbackLayer(currentLayer.id, version);
+    await client.rollbackLayer(layer.id, version);
+    // 同 publish：回滚目标即新当前版，立即同步标记（旧实现只刷
+    // 要素/图层、从不重渲染清单，标记一直停在回滚前版本）。
+    layer.currentSnapshotVersion = version;
+    if (currentLayer === layer) renderSnapshotList();
     setStatus(`已回滚到快照 v${version}，回读要素中…`);
     await reloadFeatures();
     await refreshLayers();
+    // 清单与保留区「当前发布版」文案一并以服务端值刷新，与 publish 对齐。
+    await refreshSnapshots();
   } catch (error) {
     setStatus(`回滚失败：${describeError(error)}`, true);
   }
@@ -859,11 +876,17 @@ async function refreshRetention(preserveResult = false): Promise<void> {
     renderRetentionAudits([]);
     return;
   }
+  const layer = currentLayer;
   try {
     const res = await client.request<{ data: {
       policy: RetentionPolicy; policySource: string;
       currentSnapshotVersion: number | null; recentAudits: RetentionAudit[];
-    } }>(`/api/v1/layers/${encodeURIComponent(currentLayer.id)}/snapshot-retention`);
+    } }>(`/api/v1/layers/${encodeURIComponent(layer.id)}/snapshot-retention`);
+    // 保留区拿到的当前发布版是服务端权威值，同步回图层对象并重渲染
+    // 清单标记，避免保留区文案与清单「（当前发布）」各说一个版本；
+    // 期间切了图层则只更新原图层对象、不动当前清单。
+    layer.currentSnapshotVersion = res.data.currentSnapshotVersion;
+    if (currentLayer === layer) renderSnapshotList();
     const policy = res.data.policy;
     if (!preserveResult) {
       // preserveResult（预览/执行后）不回填表单：用户可能正用未保存
