@@ -32,6 +32,8 @@ export default function createElevationTool(ctx: ToolContext): ToolHandle {
   const tileUrl = String(ctx.options.tileUrl ??
     "/textures/huangshan-dem/{z}/{x}/{y}.png");
   const zoom = Number(ctx.options.zoom ?? 13);
+  const bbox = ctx.options.bbox as
+    [number, number, number, number] | undefined;
   const panel = document.createElement("div");
   panel.dataset.atlasTool = "elevation";
   panel.className = "maplibregl-ctrl maplibregl-ctrl-group";
@@ -48,6 +50,13 @@ export default function createElevationTool(ctx: ToolContext): ToolHandle {
   const onClick = (event: { lngLat: { lng: number; lat: number } }) => {
     void (async () => {
       const { lng, lat } = event.lngLat;
+      if (bbox && (lng < bbox[0] || lat < bbox[1] ||
+          lng > bbox[2] || lat > bbox[3])) {
+        panel.textContent =
+          `该位置无 DEM 数据（${lng.toFixed(5)}, ${lat.toFixed(5)}），不估算`;
+        ctx.emit("elevation:nodata", { lng, lat, reason: "outside-bbox" });
+        return;
+      }
       const { x, y, px, py } = lngLatToTilePixel(lng, lat, zoom);
       const url = tileUrl.replace("{z}", String(zoom))
         .replace("{x}", String(x)).replace("{y}", String(y));

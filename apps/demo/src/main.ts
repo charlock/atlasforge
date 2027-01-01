@@ -207,6 +207,7 @@ async function main(): Promise<void> {
     elevation: {
       tileUrl: "/textures/huangshan-dem/{z}/{x}/{y}.png?v=20270102",
       zoom: 13,
+      bbox: [118.125, 30.069, 118.213, 30.145],
     },
     "route-snapper": {
       network: {
