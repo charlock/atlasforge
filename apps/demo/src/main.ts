@@ -305,9 +305,10 @@ async function main(): Promise<void> {
       `<span class="ux-next-actions">` +
       `<button type="button" class="ux-next-primary" data-testid="nextbar-action" ` +
       `data-next-action="${step.id}">${uxIcon(step.icon)}${step.actionLabel}</button>` +
-      (step.id !== "3d"
-        ? `<button type="button" data-testid="nextbar-3d" data-next-action="3d">${uxIcon("cube")}切到三维</button>`
-        : `<button type="button" data-testid="nextbar-2d" data-next-action="2d">${uxIcon("map")}切回平面</button>`) +
+      (step.id === "terrain"
+        ? `<button type="button" data-testid="nextbar-2d" data-next-action="2d">${uxIcon("map")}切回平面</button>`
+        : step.id === "3d" ? ""
+        : `<button type="button" data-testid="nextbar-3d" data-next-action="3d">${uxIcon("cube")}切到三维</button>`) +
       `<button type="button" data-testid="nextbar-editor" data-next-action="editor">${uxIcon("pen")}去编辑器自己画</button>` +
       `</span>`;
     nextbar.querySelectorAll<HTMLButtonElement>("[data-next-action]")
