@@ -13,16 +13,16 @@
     30.145139954429094
   ],
   "extentWithFeather": [
-    118.119,
-    30.06309396443886,
-    118.218890625,
-    30.151139954429095
+    118.107,
+    30.05109396443886,
+    118.230890625,
+    30.163139954429095
   ],
-  "featherDeg": 0.006,
+  "featherDeg": 0.018,
   "maxLevel": 14,
   "gridVerticesPerSide": 65,
   "vertexNormals": "octvertexnormals (ECEF, from height-grid gradient; enables Cesium globe lighting)",
-  "tileCount": 156,
+  "tileCount": 213,
   "tilesByLevel": {
     "0": 2,
     "1": 1,
@@ -34,13 +34,13 @@
     "7": 2,
     "8": 2,
     "9": 2,
-    "10": 2,
-    "11": 6,
-    "12": 12,
-    "13": 30,
-    "14": 90
+    "10": 4,
+    "11": 9,
+    "12": 16,
+    "13": 36,
+    "14": 132
   },
-  "terrainBytes": 13039884,
+  "terrainBytes": 17804457,
   "observedElevationMinM": 285.0,
   "observedElevationMaxM": 1817.36,
   "attribution": "Terrain: AWS Terrain Tiles / SRTM",
@@ -55,10 +55,10 @@
   "sourceManifestSha256": "0a1ae8901b9424e9359d90e594ac2d5291132bd5944270aa745f04e9ffbd2699",
   "sourceEncoding": "terrarium",
   "sourceZoom": 13,
-  "generatedAt": "2027-01-01T06:12:55Z",
+  "generatedAt": "2027-01-01T14:45:19Z",
   "warnings": [
     "Elevations inside demBbox are decoded terrarium values (SRTM-derived). Terrarium z13 samples ~16.5 m at this latitude but the SRTM source is ~30 m; effective resolution is ~30 m and the mesh does not add detail beyond the source.",
-    "Outside demBbox heights feather to the ellipsoid over 0.006 degrees (edge-clamped, smoothstep); the apron is a visual transition, not measured terrain. Beyond it height is 0 (ellipsoid).",
+    "Outside demBbox heights feather to the ellipsoid over 0.018 degrees (edge-clamped, smoothstep); the apron is a visual transition, not measured terrain. Beyond it height is 0 (ellipsoid).",
     "Level 0 covers both hemispheres (flat outside the DEM) so Cesium can refine from the globe root tiles."
   ]
 }

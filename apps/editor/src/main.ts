@@ -7,7 +7,8 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
 import {
-  AtlasMap, ATLAS_MAP_CSS, TOOL_CHECKLIST_CSS, mountToolChecklist,
+  AtlasMap, ATLAS_MAP_CSS, ATLAS_UX_CSS, TOOL_CHECKLIST_CSS,
+  editorNextStep, hydrateUxIcons, mountToolChecklist, uxIcon,
 } from "@atlasforge/web";
 import {
   AtlasApiError, AtlasClient, layerSchemaFields,
@@ -21,7 +22,8 @@ declare const __ATLAS_WORKER_FILE__: string;
 
 const KEY_STORAGE = "atlasforge.editor.accessKey";
 const styleEl = document.createElement("style");
-styleEl.textContent = ATLAS_MAP_CSS + TOOL_CHECKLIST_CSS;
+styleEl.textContent = ATLAS_UX_CSS + ATLAS_MAP_CSS + TOOL_CHECKLIST_CSS;
+hydrateUxIcons();
 document.head.appendChild(styleEl);
 
 const $ = <T extends HTMLElement>(id: string) =>
@@ -44,14 +46,14 @@ function escapeHtml(s: string): string {
 function describeError(error: unknown): string {
   if (error instanceof AtlasApiError) {
     const hint = error.status === 401
-      ? "（无 key 或 key 无效）"
+      ? "访问密钥无效或还没填写，请在左侧「访问密钥」里检查"
       : error.status === 403
-        ? "（scope 不足：写操作需 layer:write / asset:write 等）"
+        ? "这个密钥没有此操作的权限"
         : error.status === 409
-          ? "（版本冲突：请重新加载后再改）"
+          ? "内容已被别人改过，请重新加载后再改"
           : error.status === 501
-            ? "（后端该能力未实现）" : "";
-    return `API ${error.status} ${error.code}：${error.message}${hint}`;
+            ? "服务器还没提供这个功能" : error.message;
+    return `${hint}（错误码 ${error.code}）`;
   }
   return error instanceof Error ? error.message : String(error);
 }
@@ -96,9 +98,12 @@ function closeDrawerOnMobile(): void {
     $("btn-sidebar-toggle").setAttribute("aria-expanded", "false");
   }
 }
+let connState: "idle" | "ok" | "err" = "idle";
 function setConn(state: "idle" | "ok" | "err", text: string): void {
+  connState = state;
   $("conn-status").textContent = text;
   $("conn-dot").className = `conn-dot${state === "idle" ? "" : ` ${state}`}`;
+  updateNextBar();
 }
 
 // ---------- 状态 ----------
@@ -126,6 +131,7 @@ let assets: AssetRecord[] = [];
 let selectedAssetId: string | null = null;
 let previewSnapshotId: string | null = null;
 let aggregateOn = false;
+let savedAwaitingPublish = false;
 
 type DrawMode =
   | "select" | "point" | "line" | "polygon" | "place-asset" | "pick-resource";
@@ -173,18 +179,22 @@ function undo(): void {
   if (!snap) return;
   redoStack.push(snapshotState());
   applySnapshot(snap);
-  setStatus("已撤销（会话内）");
+  setStatus("已撤销");
 }
 function redo(): void {
   const snap = redoStack.pop();
   if (!snap) return;
   undoStack.push(snapshotState());
   applySnapshot(snap);
-  setStatus("已重做（会话内）");
+  setStatus("已重做");
 }
 function refreshUndoButtons(): void {
-  ($("btn-undo") as HTMLButtonElement).disabled = undoStack.length === 0;
-  ($("btn-redo") as HTMLButtonElement).disabled = redoStack.length === 0;
+  const undoBtn = $("btn-undo") as HTMLButtonElement;
+  const redoBtn = $("btn-redo") as HTMLButtonElement;
+  undoBtn.disabled = undoStack.length === 0;
+  undoBtn.title = undoStack.length ? "撤销上一步" : "没有可撤销的操作";
+  redoBtn.disabled = redoStack.length === 0;
+  redoBtn.title = redoStack.length ? "重做" : "没有可重做的操作";
 }
 
 function selectedFeature(): EditorFeature | null {
@@ -192,8 +202,89 @@ function selectedFeature(): EditorFeature | null {
 }
 function featureName(f: EditorFeature): string {
   const name = f.properties.name;
-  return typeof name === "string" && name ? name : `要素 ${f.localId}`;
+  return typeof name === "string" && name ? name : "未命名内容";
 }
+function dirtyCount(): number {
+  return features.filter((f) => f.dirty !== "clean").length +
+    deletedRefs.length;
+}
+
+/** 吸底保存/发布按钮的可用状态与禁用原因（悬停可见）。 */
+function refreshStickyButtons(): void {
+  const saveBtn = $("btn-save-features") as HTMLButtonElement;
+  const publishBtn = $("btn-publish") as HTMLButtonElement;
+  const dirty = dirtyCount();
+  saveBtn.disabled = !currentLayer || dirty === 0;
+  saveBtn.title = !currentLayer ? "先选择或新建图层"
+    : dirty === 0 ? "没有未保存的修改" : `保存 ${dirty} 处修改到服务器`;
+  publishBtn.disabled = !currentLayer || dirty > 0;
+  publishBtn.title = !currentLayer ? "先选择或新建图层"
+    : dirty > 0 ? "先保存修改，再发布这一版"
+    : "把当前内容发布成固定版本";
+}
+
+/**
+ * 顶部「下一步」引导条：随连接/图层/未保存/已保存状态实时变化，
+ * 主按钮点击直达对应区域（保存/发布直接执行）。
+ */
+function updateNextBar(): void {
+  const bar = document.getElementById("nextbar");
+  if (!bar) return;
+  const step = editorNextStep({
+    hasKey: Boolean(accessKey),
+    conn: connState,
+    hasLayer: Boolean(currentLayer),
+    dirtyCount: dirtyCount(),
+    savedAwaitingPublish,
+    drawing: drawMode === "line" || drawMode === "polygon" ||
+      drawMode === "point",
+  });
+  bar.innerHTML =
+    `<span class="ux-next-step">${uxIcon("arrow-right", 20)}下一步</span>` +
+    `<span class="ux-next-text" data-testid="nextbar-text">${escapeHtml(step.text)}</span>` +
+    `<span class="ux-next-actions"><button type="button" ` +
+    `class="ux-next-primary" data-testid="nextbar-action" ` +
+    `data-next-action="${step.id}">${uxIcon(step.icon)}${escapeHtml(step.actionLabel)}</button></span>`;
+  bar.querySelector<HTMLButtonElement>("[data-next-action]")
+    ?.addEventListener("click", () => {
+      const openDrawer = () => {
+        if (window.matchMedia("(max-width: 900px)").matches) {
+          $("sidebar").classList.add("open");
+          $("sidebar-backdrop").classList.add("show");
+          $("btn-sidebar-toggle").setAttribute("aria-expanded", "true");
+        }
+      };
+      const gotoGroup = (name: string) => {
+        openDrawer();
+        expandGroup(name);
+        document.querySelector(`section.group[data-group="${name}"]`)
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+      if (step.id === "connect" || step.id === "connecting") {
+        openDrawer();
+        ($("conn-details") as HTMLDetailsElement).open = true;
+        document.querySelector(".conn")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        ($("access-key") as HTMLInputElement).focus();
+      } else if (step.id === "layer") {
+        gotoGroup("layers");
+        ($("layer-name") as HTMLInputElement).focus();
+      } else if (step.id === "draw") {
+        gotoGroup("draw");
+        const kind = currentLayer?.geometryType ?? "mixed";
+        setDrawMode(kind === "line" ? "line"
+          : kind === "polygon" ? "polygon" : "point");
+      } else if (step.id === "drawing") {
+        gotoGroup("draw");
+      } else if (step.id === "save") {
+        void saveFeatures();
+      } else if (step.id === "publish") {
+        void publish();
+      }
+    });
+  refreshStickyButtons();
+}
+
 function geometryKind(g: GeoJSONGeometry): "point" | "line" | "polygon" | "other" {
   if (g.type === "Point" || g.type === "MultiPoint") return "point";
   if (g.type === "LineString" || g.type === "MultiLineString") return "line";
@@ -349,7 +440,7 @@ function renderVertexMarkers(): void {
       if (feature.dirty === "clean") feature.dirty = "modified";
       renderFeatures();
       renderFeatureList();
-      setStatus(`顶点已移动：${featureName(feature)}（未保存）`);
+      setStatus(`「${featureName(feature)}」形状已调整（还没保存）`);
     });
     vertexMarkers.push(marker);
   });
@@ -393,19 +484,22 @@ function setVertex(feature: EditorFeature, index: number, coord: LngLat): void {
 }
 
 // ---------- 列表与表单渲染 ----------
+const GEOMETRY_LABELS: Record<string, string> = {
+  point: "地点", line: "路线", polygon: "区域", mixed: "混合",
+};
 function renderLayerList(): void {
   const ul = $("layer-list");
   if (layers.length === 0) {
-    ul.innerHTML = `<li style="cursor:default"><span class="meta">暂无图层（填 key 后刷新，或新建/用模板）</span></li>`;
+    ul.innerHTML = `<li style="cursor:default"><span class="meta">暂无图层（连接后刷新，或在下方新建）</span></li>`;
     return;
   }
   ul.innerHTML = layers.map((layer) => `
     <li data-layer-id="${escapeHtml(layer.id)}" data-testid="layer-item"
         class="${currentLayer?.id === layer.id ? "selected" : ""}">
       <span>${escapeHtml(layer.name)}
-        <span class="meta">${escapeHtml(String(layer.geometryType))} · ${layer.featureCount ?? "?"} 要素 · v${layer.version}</span>
+        <span class="meta">${GEOMETRY_LABELS[String(layer.geometryType)] ?? escapeHtml(String(layer.geometryType))} · ${layer.featureCount ?? "?"} 个内容</span>
       </span>
-      <button type="button" class="danger" data-delete-layer="${escapeHtml(layer.id)}" data-testid="delete-layer-btn">删</button>
+      <button type="button" class="danger" data-delete-layer="${escapeHtml(layer.id)}" data-testid="delete-layer-btn" title="删除这个图层">${uxIcon("trash")}删除</button>
     </li>`).join("");
   ul.querySelectorAll<HTMLElement>("[data-layer-id]").forEach((li) => {
     li.addEventListener("click", (event) => {
@@ -420,30 +514,41 @@ function renderLayerList(): void {
 }
 
 function renderFeatureList(): void {
-  const dirtyCount = features.filter((f) => f.dirty !== "clean").length +
-    deletedRefs.length;
+  const dirty = dirtyCount();
+  if (dirty > 0) savedAwaitingPublish = false;
   const badge = $("dirty-badge");
-  badge.hidden = dirtyCount === 0;
-  badge.textContent = dirtyCount ? `未保存 ${dirtyCount}` : "";
+  badge.hidden = dirty === 0;
+  badge.textContent = dirty ? `未保存 ${dirty} 处` : "";
+  const deleteBtn = $("btn-delete-feature") as HTMLButtonElement;
+  deleteBtn.disabled = !selectedFeature();
+  deleteBtn.title = selectedFeature() ? "删除选中的内容" : "先选中一个内容";
+  const reloadBtn = $("btn-reload-features") as HTMLButtonElement;
+  reloadBtn.disabled = !currentLayer;
+  reloadBtn.title = currentLayer ? "从服务器重新加载" : "先选择图层";
+  const applyBtn = $("btn-save-properties") as HTMLButtonElement;
+  applyBtn.disabled = !selectedFeature();
+  applyBtn.title = selectedFeature() ? "应用名称与说明修改" : "先选中一个内容";
+  updateNextBar();
   const ul = $("feature-list");
   if (!currentLayer) {
-    ul.innerHTML = `<li style="cursor:default"><span class="meta">先选择图层</span></li>`;
+    ul.innerHTML = `<li style="cursor:default"><span class="meta">先在上方选择或新建图层</span></li>`;
     return;
   }
   if (features.length === 0 && deletedRefs.length === 0) {
-    ul.innerHTML = `<li style="cursor:default"><span class="meta">暂无要素，用绘制工具添加</span></li>`;
+    ul.innerHTML = `<li style="cursor:default"><span class="meta">这个图层还是空的，用上方画点/画线/画面添加</span></li>`;
     return;
   }
+  const kindLabels = { point: "地点", line: "路线", polygon: "区域", other: "内容" };
   ul.innerHTML = features.map((f) => `
     <li data-feature-id="${escapeHtml(f.localId)}" data-testid="feature-item"
         class="${f.localId === selectedLocalId ? "selected" : ""}">
       <span>${escapeHtml(featureName(f))}
-        <span class="meta">${geometryKind(f.geometry)}${f.serverId ? ` · #${escapeHtml(f.serverId)} v${f.version ?? "?"}` : ""}</span>
+        <span class="meta">${kindLabels[geometryKind(f.geometry)]}</span>
       </span>
-      ${f.dirty !== "clean" ? `<span class="badge dirty">${f.dirty === "new" ? "未保存" : "已修改"}</span>` : ""}
+      ${f.dirty !== "clean" ? `<span class="badge dirty">${f.dirty === "new" ? "未保存" : "已修改未保存"}</span>` : ""}
     </li>`).join("") +
     (deletedRefs.length
-      ? `<li style="cursor:default"><span class="meta">待删除 ${deletedRefs.length} 个（保存后生效）</span></li>`
+      ? `<li style="cursor:default"><span class="meta">有 ${deletedRefs.length} 个待删除（保存后生效）</span></li>`
       : "");
   ul.querySelectorAll<HTMLElement>("[data-feature-id]").forEach((li) => {
     li.addEventListener("click", () => selectFeature(li.dataset.featureId!));
@@ -470,7 +575,7 @@ function renderPropertyForm(): void {
   const container = $("property-form");
   const feature = selectedFeature();
   if (!feature) {
-    container.innerHTML = `<p class="note">未选中要素。点选地图要素或列表项后在此编辑属性。</p>`;
+    container.innerHTML = `<p class="note">还没选中内容。点地图上的内容或左侧列表项后，在这里改名称和说明。</p>`;
     return;
   }
   container.innerHTML = schemaFields().map((field) => {
@@ -491,15 +596,15 @@ function renderSnapshotList(): void {
     return;
   }
   if (snapshots.length === 0) {
-    ul.innerHTML = `<li style="cursor:default"><span class="meta">暂无快照，保存要素后发布</span></li>`;
+    ul.innerHTML = `<li style="cursor:default"><span class="meta">还没有发布过版本，保存内容后点底部「发布这一版」</span></li>`;
     return;
   }
   ul.innerHTML = snapshots.map((snap) => `
     <li data-snapshot-id="${escapeHtml(snap.id)}" data-testid="snapshot-item" style="cursor:default">
-      <span>v${snap.version}${currentLayer?.currentSnapshotVersion === snap.version ? "（当前发布）" : ""} <span class="meta">${snap.featureCount ?? "?"} 要素${snap.note ? ` · ${escapeHtml(snap.note)}` : ""}${snap.createdAt ? ` · ${escapeHtml(snap.createdAt)}` : ""}</span></span>
+      <span>版本 v${snap.version}${currentLayer?.currentSnapshotVersion === snap.version ? "（当前发布）" : ""} <span class="meta">${snap.featureCount ?? "?"} 个内容${snap.note ? ` · ${escapeHtml(snap.note)}` : ""}${snap.createdAt ? ` · ${escapeHtml(snap.createdAt.slice(0, 16).replace("T", " "))}` : ""}</span></span>
       <span>
-        <button type="button" data-preview-snapshot="${escapeHtml(snap.id)}" data-testid="preview-snapshot-btn">${previewSnapshotId === snap.id ? "关闭预览" : "预览"}</button>
-        <button type="button" data-rollback-version="${snap.version}" data-testid="rollback-btn">回滚</button>
+        <button type="button" data-preview-snapshot="${escapeHtml(snap.id)}" data-testid="preview-snapshot-btn">${uxIcon("eye")}${previewSnapshotId === snap.id ? "关闭预览" : "预览"}</button>
+        <button type="button" data-rollback-version="${snap.version}" data-testid="rollback-btn" title="把图层恢复到这一版">${uxIcon("undo")}回到这一版</button>
       </span>
     </li>`).join("");
   ul.querySelectorAll<HTMLElement>("[data-preview-snapshot]").forEach((btn) => {
@@ -513,7 +618,7 @@ function renderSnapshotList(): void {
 function renderAssetList(): void {
   const ul = $("asset-list");
   if (assets.length === 0) {
-    ul.innerHTML = `<li style="cursor:default"><span class="meta">暂无资产（填 key 后刷新，或上传登记）</span></li>`;
+    ul.innerHTML = `<li style="cursor:default"><span class="meta">暂无图标/模型（连接后刷新，或在上方上传）</span></li>`;
     return;
   }
   const groups = new Map<string, AssetRecord[]>();
@@ -527,7 +632,7 @@ function renderAssetList(): void {
     <li data-asset-id="${escapeHtml(asset.id)}" data-testid="asset-item"
         class="${asset.id === selectedAssetId ? "selected" : ""}">
       <span>${escapeHtml(asset.name ?? asset.objectKey ?? asset.id)}
-        <span class="meta">${escapeHtml(String(asset.assetType ?? asset.type ?? ""))}</span>
+        <span class="meta">${(asset.assetType ?? asset.type) === "gltf" ? "三维模型" : "图标"}</span>
       </span>
     </li>`).join("")).join("");
   ul.querySelectorAll<HTMLElement>("[data-asset-id]").forEach((li) => {
@@ -536,6 +641,10 @@ function renderAssetList(): void {
       renderAssetList();
     });
   });
+  const placeBtn = $("btn-place-asset") as HTMLButtonElement;
+  placeBtn.disabled = !selectedAssetId;
+  placeBtn.title = selectedAssetId
+    ? "点地图把选中的图标/模型放下" : "先在列表里选中一个图标或模型";
 }
 
 function selectFeature(localId: string | null): void {
@@ -550,9 +659,9 @@ function selectFeature(localId: string | null): void {
 async function refreshLayers(selectFirst = false): Promise<void> {
   try {
     layers = await client.listLayers();
-    setConn("ok", "已连接（access_key 有效）");
+    setConn("ok", "已连接");
     renderLayerList();
-    setStatus(`图层列表已刷新：${layers.length} 个`);
+    setStatus(`已连接，共有 ${layers.length} 个图层`);
     if (selectFirst && layers.length && !currentLayer) {
       await selectLayer(layers[0]);
     } else if (currentLayer) {
@@ -566,14 +675,15 @@ async function refreshLayers(selectFirst = false): Promise<void> {
       renderSnapshotList();
     }
   } catch (error) {
-    setConn("err", "连接失败 / 密钥无效（见状态栏）");
+    setConn("err", "连接失败，检查访问密钥");
     setStatus(`刷新图层失败：${describeError(error)}`, true);
   }
 }
 
 async function selectLayer(layer: Layer): Promise<void> {
   currentLayer = layer;
-  $("current-layer-name").textContent = `${layer.name}（${layer.geometryType}）`;
+  $("current-layer-name").textContent = layer.name;
+  savedAwaitingPublish = false;
   renderLayerList();
   updateDrawToolAvailability();
   expandGroup("draw");
@@ -612,9 +722,9 @@ async function reloadFeatures(): Promise<void> {
     renderFeatures();
     renderFeatureList();
     renderPropertyForm();
-    setStatus(`已加载图层「${currentLayer.name}」要素 ${features.length} 个（服务端回读）`);
+    setStatus(`图层「${currentLayer.name}」已打开，共 ${features.length} 个内容`);
   } catch (error) {
-    setStatus(`加载要素失败：${describeError(error)}`, true);
+    setStatus(`打开图层失败：${describeError(error)}`, true);
   }
 }
 
@@ -634,7 +744,7 @@ async function createLayerFromForm(): Promise<void> {
       ] },
       style: { color, fillColor: color, fillOpacity: 0.25, width: 3, radius: 7 },
     });
-    setStatus(`图层已创建：${layer.name}（${layer.id}）`);
+    setStatus(`图层「${layer.name}」已创建，开始绘制吧`);
     await refreshLayers();
     await selectLayer(layer);
   } catch (error) {
@@ -697,7 +807,7 @@ async function createFromTemplate(kind: "park" | "scenic"): Promise<void> {
       const input = {
         name: `${template.label}${def.suffix}`,
         geometryType: def.geometryType,
-        description: `${template.label}模板图层骨架`,
+        description: `${template.label}模板图层`,
         schema: { fields: def.fields },
         style: { color: def.color, fillColor: def.color, fillOpacity: 0.25, width: 3, radius: 7 },
       };
@@ -740,11 +850,13 @@ async function saveFeatures(): Promise<void> {
     for (const ref of deletedRefs) {
       await client.deleteFeature(layerId, ref.serverId, ref.version);
     }
-    setStatus(`保存成功：新建 ${toCreate.length}、修改 ${toUpdate.length}、删除 ${deletedRefs.length}，回读校验中…`);
+    setStatus(`保存成功：新建 ${toCreate.length}、修改 ${toUpdate.length}、删除 ${deletedRefs.length}`);
     await reloadFeatures();
+    savedAwaitingPublish = true;
     await refreshLayers();
+    updateNextBar();
   } catch (error) {
-    setStatus(`保存失败（本地编辑保留，可修正后重试或重新加载）：${describeError(error)}`, true);
+    setStatus(`保存失败（修改还保留在本页，可重试）：${describeError(error)}`, true);
   }
 }
 
@@ -757,7 +869,7 @@ async function refreshSnapshots(
     snapshots = await client.listSnapshots(currentLayer.id);
   } catch (error) {
     snapshots = [];
-    setStatus(`快照清单加载失败：${describeError(error)}`, true);
+    setStatus(`历史版本加载失败：${describeError(error)}`, true);
   }
   renderSnapshotList();
   // 等保留策略/审计刷新完成（execute 后审计列表须同步出现新记录），
@@ -775,7 +887,8 @@ async function publish(): Promise<void> {
     // 且后续 refreshLayers 万一失败标记也不停旧版（它成功时以服务端
     // 值覆盖同一字段并重渲染清单，双保险）。
     layer.currentSnapshotVersion = snap.version;
-    setStatus(`快照已发布：v${snap.version}（${snap.featureCount ?? "?"} 要素，id=${snap.id}）`);
+    savedAwaitingPublish = false;
+    setStatus(`已发布版本 v${snap.version}（${snap.featureCount ?? "?"} 个内容）`);
     await refreshSnapshots();
     await refreshLayers();
   } catch (error) {
@@ -792,13 +905,13 @@ async function rollback(version: number): Promise<void> {
     // 要素/图层、从不重渲染清单，标记一直停在回滚前版本）。
     layer.currentSnapshotVersion = version;
     if (currentLayer === layer) renderSnapshotList();
-    setStatus(`已回滚到快照 v${version}，回读要素中…`);
+    setStatus(`已回到版本 v${version}`);
     await reloadFeatures();
     await refreshLayers();
     // 清单与保留区「当前发布版」文案一并以服务端值刷新，与 publish 对齐。
     await refreshSnapshots();
   } catch (error) {
-    setStatus(`回滚失败：${describeError(error)}`, true);
+    setStatus(`回到旧版本失败：${describeError(error)}`, true);
   }
 }
 
@@ -850,13 +963,13 @@ function renderRetentionAudits(audits: RetentionAudit[]): void {
   const ul = $("retention-audit-list");
   ul.innerHTML = audits.length
     ? audits.map((a) => `<li style="cursor:default">` +
-      `<strong>${a.mode === "execute" ? "执行回收" : "回收预览"}</strong> ` +
-      `${escapeHtml(a.createdAt ?? "")} · 候选 ${(a.candidates ?? []).length} 个` +
-      `${a.mode === "execute" ? ` · 已回收 ${a.deletedCount} 个` : " · 未删除"}` +
+      `<strong>${a.mode === "execute" ? "执行清理" : "预览清理"}</strong> ` +
+      `${escapeHtml((a.createdAt ?? "").slice(0, 16).replace("T", " "))} · 将清理 ${(a.candidates ?? []).length} 个` +
+      `${a.mode === "execute" ? ` · 已清理 ${a.deletedCount} 个` : " · 未删除"}` +
       `${(a.candidates ?? []).length
         ? `<br><span class="note">版本 ${(a.candidates ?? []).map((c) => `v${c.version}`).join("、")}</span>` : ""}` +
       `</li>`).join("")
-    : `<li class="note" style="cursor:default">暂无回收审计记录</li>`;
+    : `<li class="note" style="cursor:default">暂无清理记录</li>`;
 }
 
 /**
@@ -872,7 +985,7 @@ async function refreshRetention(preserveResult = false): Promise<void> {
   if (!preserveResult) retentionResultText = null;
   if (!currentLayer) {
     retentionResultText = null;
-    out.textContent = "先选择图层，再查看保留策略与回收审计。";
+    out.textContent = "先选择图层，再查看旧版本保留设置。";
     renderRetentionAudits([]);
     return;
   }
@@ -903,19 +1016,19 @@ async function refreshRetention(preserveResult = false): Promise<void> {
     out.textContent = preserveResult && retentionResultText
       ? retentionResultText
       : policy.configured
-        ? `当前策略：保留最近 ${policy.keepLatest ?? "不限"} 个、${policy.maxAgeDays ?? "不限"} 天内` +
-          `（两项都填时须同时超出才回收）；回滚目标${policy.protectRollbackTarget ? "保护" : "不保护"}` +
-          `；钉住版本 ${(policy.protectedVersions ?? []).join("、") || "无"}` +
-          `；当前发布版 v${res.data.currentSnapshotVersion ?? "无"} 永远保护。`
-        : "尚未配置保留策略：不回收任何快照。填写数量/天数后保存策略，再预览回收。";
+        ? `当前设置：保留最近 ${policy.keepLatest ?? "不限"} 个、${policy.maxAgeDays ?? "不限"} 天内` +
+          `（都填时须同时超出才清理）；上一版${policy.protectRollbackTarget ? "保护" : "不保护"}` +
+          `；永不清理 ${(policy.protectedVersions ?? []).join("、") || "无"}` +
+          `；当前发布版 v${res.data.currentSnapshotVersion ?? "无"} 永远保留。`
+        : "还没设置保留规则：不会清理任何旧版本。填好数量/天数保存后，可先预览再清理。";
     renderRetentionAudits(res.data.recentAudits ?? []);
   } catch (error) {
     // 刷新失败也保留预览/执行结果文案，失败原因走状态栏明示。
     if (preserveResult && retentionResultText) {
       out.textContent = retentionResultText;
-      setStatus(`保留策略/审计刷新失败：${describeError(error)}`, true);
+      setStatus(`保留设置刷新失败：${describeError(error)}`, true);
     } else {
-      out.textContent = `保留策略加载失败：${describeError(error)}`;
+      out.textContent = `保留设置加载失败：${describeError(error)}`;
     }
   }
 }
@@ -926,10 +1039,10 @@ async function saveRetentionPolicy(): Promise<void> {
     await client.request(
       `/api/v1/layers/${encodeURIComponent(currentLayer.id)}/snapshot-retention`,
       { method: "PUT", body: { policy: retentionPolicyFromForm() } });
-    setStatus("快照保留策略已保存（服务端落库）");
+    setStatus("旧版本保留设置已保存");
     await refreshRetention();
   } catch (error) {
-    setStatus(`保存保留策略失败：${describeError(error)}`, true);
+    setStatus(`保存保留设置失败：${describeError(error)}`, true);
   }
 }
 
@@ -937,8 +1050,8 @@ async function runRetention(dryRun: boolean): Promise<void> {
   if (!currentLayer) { setStatus("先选择图层", true); return; }
   const out = $("retention-result");
   if (!dryRun && !window.confirm(
-    "执行回收将永久删除超出保留策略的旧快照（当前发布版永远保护）。" +
-    "建议先点「回收预览」确认清单。确定执行？")) return;
+    "执行清理将永久删除超出保留设置的旧版本（当前发布版永远保留）。" +
+    "建议先点「先预览会清哪些」确认清单。确定执行？")) return;
   try {
     const res = await client.request<{ data: {
       mode: string; candidates: RetentionEntry[]; kept: RetentionEntry[];
@@ -951,17 +1064,17 @@ async function runRetention(dryRun: boolean): Promise<void> {
     const d = res.data;
     const lines = [
       dryRun
-        ? `回收预览（未删除任何快照）：候选 ${d.candidates.length} 个，保留 ${d.kept.length} 个。审计 ${d.auditId}`
-        : `执行回收完成：已回收 ${d.deletedCount} 个快照，保留 ${d.kept.length} 个。审计 ${d.auditId}`,
+        ? `预览结果（还没删任何版本）：将清理 ${d.candidates.length} 个，保留 ${d.kept.length} 个`
+        : `清理完成：已删除 ${d.deletedCount} 个旧版本，保留 ${d.kept.length} 个`,
       ...d.candidates.map((c) =>
-        `${dryRun ? "候选" : "已回收"} v${c.version}（${reasonText(c.reasons)}）`),
+        `${dryRun ? "将清理" : "已清理"} v${c.version}（${reasonText(c.reasons)}）`),
       ...d.kept.map((c) => `保留 v${c.version}（${reasonText(c.reasons)}）`),
     ];
     retentionResultText = lines.join("；");
     out.textContent = retentionResultText;
     setStatus(dryRun
-      ? `回收预览完成：候选 ${d.candidates.length} 个（未删除）`
-      : `回收完成：已回收 ${d.deletedCount} 个快照`);
+      ? `预览完成：将清理 ${d.candidates.length} 个旧版本（还没删）`
+      : `清理完成：已删除 ${d.deletedCount} 个旧版本`);
     // 两条路径都同步刷新审计列表且保留结果文案：dry-run 直接刷新
     // 保留区；execute 先刷新快照清单（已回收版本消失）再连带刷新
     // 保留区/审计。旧实现 dry-run 结果被策略说明覆盖、execute 审计
@@ -970,8 +1083,8 @@ async function runRetention(dryRun: boolean): Promise<void> {
     else await refreshRetention(true);
   } catch (error) {
     retentionResultText = null;
-    out.textContent = `${dryRun ? "回收预览" : "执行回收"}失败：${describeError(error)}`;
-    setStatus(`${dryRun ? "回收预览" : "执行回收"}失败：${describeError(error)}`, true);
+    out.textContent = `${dryRun ? "预览清理" : "执行清理"}失败：${describeError(error)}`;
+    setStatus(`${dryRun ? "预览清理" : "执行清理"}失败：${describeError(error)}`, true);
   }
 }
 
@@ -980,16 +1093,16 @@ async function togglePreview(snapshotId: string): Promise<void> {
     atlas.removeLayer(currentLayer.id);
     previewSnapshotId = null;
     renderSnapshotList();
-    setStatus("快照预览已关闭");
+    setStatus("历史版本预览已关闭");
     return;
   }
   try {
     const result = await atlas.loadSnapshot(snapshotId);
     previewSnapshotId = snapshotId;
     renderSnapshotList();
-    setStatus(`预览快照 v${result.snapshotVersion}：${result.featureCount} 要素（只读叠加，不影响编辑态）`);
+    setStatus(`正在预览版本 v${result.snapshotVersion}（${result.featureCount} 个内容，只看不改）`);
   } catch (error) {
-    setStatus(`快照预览失败：${describeError(error)}`, true);
+    setStatus(`预览历史版本失败：${describeError(error)}`, true);
   }
 }
 
@@ -999,10 +1112,10 @@ async function toggleAggregate(): Promise<void> {
   if (aggregateOn) {
     atlas.clearAggregate(currentLayer.id);
     aggregateOn = false;
-    btn.textContent = "显示聚合";
+    btn.innerHTML = uxIcon("grid") + "显示统计";
     btn.classList.remove("active");
     $("aggregate-result").textContent = "";
-    setStatus("聚合已关闭");
+    setStatus("密集程度统计已关闭");
     return;
   }
   const method = ($("aggregate-method") as HTMLSelectElement).value as "grid" | "dbscan";
@@ -1014,14 +1127,14 @@ async function toggleAggregate(): Promise<void> {
       minPoints: Number(($("aggregate-min") as HTMLInputElement).value) || undefined,
     });
     aggregateOn = true;
-    btn.textContent = "关闭聚合";
+    btn.innerHTML = uxIcon("grid") + "关闭统计";
     btn.classList.add("active");
     $("aggregate-result").textContent =
-      `${result.method}：共 ${result.totalFeatures} 要素，${result.clusters.length} 个聚类` +
-      (result.note ? `。口径：${result.note}` : "。仅展示后端聚合结果。");
-    setStatus("后端聚合已显示（仅展示口径）");
+      `共 ${result.totalFeatures} 个内容，${result.clusters.length} 处密集区` +
+      (result.note ? `（${result.note}）` : "");
+    setStatus("密集程度统计已显示在地图上");
   } catch (error) {
-    setStatus(`聚合失败：${describeError(error)}`, true);
+    setStatus(`统计失败：${describeError(error)}`, true);
   }
 }
 
@@ -1029,22 +1142,22 @@ async function refreshAssets(): Promise<void> {
   try {
     assets = await client.listAssets();
     renderAssetList();
-    setStatus(`资产列表已刷新：${assets.length} 个`);
+    setStatus(`图标与模型共 ${assets.length} 个`);
   } catch (error) {
-    setStatus(`刷新资产失败：${describeError(error)}`, true);
+    setStatus(`刷新图标/模型失败：${describeError(error)}`, true);
   }
 }
 
 async function uploadAsset(): Promise<void> {
   const fileInput = $("asset-file") as HTMLInputElement;
   const file = fileInput.files?.[0];
-  if (!file) { setStatus("先选择要上传的图标/glTF 文件", true); return; }
+  if (!file) { setStatus("先选择要上传的图标或模型文件", true); return; }
   const assetType = ($("asset-type") as HTMLSelectElement).value;
   const group = ($("asset-group") as HTMLInputElement).value.trim();
   const name = ($("asset-name") as HTMLInputElement).value.trim() || file.name;
   const contentType = file.type || "application/octet-stream";
   try {
-    setStatus(`预签名上传中：${file.name}…`);
+    setStatus(`正在上传：${file.name}…`);
     const presigned = await client.presignUpload({
       assetType, filename: file.name, contentType, sizeBytes: file.size,
     });
@@ -1053,7 +1166,7 @@ async function uploadAsset(): Promise<void> {
       headers: presigned.headers ?? { "Content-Type": contentType },
       body: file,
     });
-    if (!putRes.ok) throw new Error(`直传对象存储失败 HTTP ${putRes.status}`);
+    if (!putRes.ok) throw new Error(`上传失败（HTTP ${putRes.status}）`);
     const asset = await client.createAsset({
       assetType, name, objectKey: presigned.key, contentType,
       sizeBytes: file.size,
@@ -1061,10 +1174,10 @@ async function uploadAsset(): Promise<void> {
         presignAssetId: presigned.assetId ?? undefined },
     });
     selectedAssetId = asset.id;
-    setStatus(`资产已上传并登记：${asset.name ?? name}（${asset.id}）`);
+    setStatus(`已上传：${asset.name ?? name}，选中后可摆放到地图`);
     await refreshAssets();
   } catch (error) {
-    setStatus(`资产上传/登记失败：${describeError(error)}`, true);
+    setStatus(`上传失败：${describeError(error)}`, true);
   }
 }
 
@@ -1079,7 +1192,7 @@ async function exportLayer(): Promise<void> {
     a.download = `${currentLayer.name}.geojson`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatus(`已导出 ${fc.features.length} 个要素`);
+    setStatus(`已导出 ${fc.features.length} 个内容`);
   } catch (error) {
     setStatus(`导出失败：${describeError(error)}`, true);
   }
@@ -1090,7 +1203,7 @@ async function importLayer(file: File): Promise<void> {
   try {
     const geojson = JSON.parse(await file.text());
     await client.importLayerGeoJSON(currentLayer.id, geojson);
-    setStatus("导入完成，回读要素中…");
+    setStatus("导入完成");
     await reloadFeatures();
     await refreshLayers();
   } catch (error) {
@@ -1106,12 +1219,12 @@ function setResNote(message: string): void {
 function renderResTemplates(): void {
   const list = $("res-template-list");
   list.innerHTML = resTemplates.length === 0
-    ? `<li><span>暂无模板（刷新或检查 key/scope）</span></li>`
+    ? `<li><span>暂无类别模板（点刷新，或检查访问密钥）</span></li>`
     : resTemplates.map((t) => `
       <li data-template-id="${escapeHtml(t.id)}"
           class="${t.id === selectedTemplateId ? "selected" : ""}">
-        <span>${escapeHtml(t.name)} <span class="meta">${escapeHtml(t.id)} · 字段 ${(t.fields ?? []).length}</span></span>
-        <span class="badge">模板</span>
+        <span>${escapeHtml(t.name)} <span class="meta">需填 ${(t.fields ?? []).length} 项信息</span></span>
+        <span class="badge">可启用</span>
       </li>`).join("");
   list.querySelectorAll<HTMLLIElement>("li[data-template-id]")
     .forEach((li) => li.addEventListener("click", () => {
@@ -1126,13 +1239,13 @@ function renderResCategories(): void {
     ? `<li><span>暂无已注册类别</span></li>`
     : resCategories.map((c) => `
       <li data-category-id="${escapeHtml(c.id)}">
-        <span>${escapeHtml(c.name)} <span class="meta">${escapeHtml(c.id)} · 字段 ${(c.fields ?? []).length}</span></span>
-        <span class="badge">已注册</span>
+        <span>${escapeHtml(c.name)} <span class="meta">需填 ${(c.fields ?? []).length} 项信息</span></span>
+        <span class="badge">已启用</span>
       </li>`).join("");
   const select = $("res-category-select") as HTMLSelectElement;
   const previous = select.value;
   select.innerHTML = resCategories.map((c) =>
-    `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}（${escapeHtml(c.id)}）</option>`,
+    `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`,
   ).join("");
   if (resCategories.some((c) => c.id === previous)) select.value = previous;
   const filterSelect = $("res-filter-category") as HTMLSelectElement;
@@ -1158,12 +1271,12 @@ function renderResFields(): void {
   const category = currentResCategory();
   if (!category) {
     container.innerHTML =
-      `<p class="note">先注册并选择类别，再按字段填写资源属性。</p>`;
+      `<p class="note">先启用并选择类别，再填写地点信息。</p>`;
     return;
   }
   const fields = category.fields ?? [];
   container.innerHTML = fields.length === 0
-    ? `<p class="note">类别「${escapeHtml(category.name)}」无字段定义，仅名称与位置。</p>`
+    ? `<p class="note">类别「${escapeHtml(category.name)}」只需名称与位置。</p>`
     : fields.map((field) => `
       <label class="fld">${escapeHtml(field.label ?? field.name)}${field.required ? " *" : ""}
         <input type="${field.type === "number" || field.type === "integer" ? "number" : "text"}"
@@ -1176,11 +1289,11 @@ function renderResFields(): void {
 function renderResList(): void {
   const list = $("res-list");
   list.innerHTML = resResources.length === 0
-    ? `<li><span>暂无资源（查询或新建）</span></li>`
+    ? `<li><span>暂无地点（查询或添加）</span></li>`
     : resResources.map((r) => `
       <li data-resource-id="${escapeHtml(r.id)}">
-        <span>${escapeHtml(r.name)} <span class="meta">${escapeHtml(r.categoryId)}</span></span>
-        <button type="button" data-delete-resource="${escapeHtml(r.id)}">删除</button>
+        <span>${escapeHtml(r.name)} <span class="meta">${escapeHtml(resCategories.find((c) => c.id === r.categoryId)?.name ?? r.categoryId)}</span></span>
+        <button type="button" data-delete-resource="${escapeHtml(r.id)}">${uxIcon("trash")}删除</button>
       </li>`).join("");
   list.querySelectorAll<HTMLButtonElement>("[data-delete-resource]")
     .forEach((btn) => btn.addEventListener("click", (event) => {
@@ -1199,8 +1312,8 @@ function showResourceDetail(resource: Resource): void {
   const detail = atlas.getResourceDetail(resource.id);
   const rows = detail?.rows
     .map((r) => `${r.label}=${r.value ?? "（空）"}`).join("；");
-  setResNote(`资源详情：${resource.name}（${resource.categoryId}）${rows ? ` ${rows}` : ""}`);
-  setStatus(`资源：${resource.name}（${resource.categoryId}）`);
+  setResNote(`${resource.name}${rows ? `：${rows}` : ""}`);
+  setStatus(`地点：${resource.name}`);
 }
 
 async function refreshResTemplatesAndCategories(
@@ -1214,20 +1327,20 @@ async function refreshResTemplatesAndCategories(
     resCategories = await atlas.loadResourceCategories();
     renderResTemplates();
     renderResCategories();
-    setResNote(`模板 ${resTemplates.length} 个、已注册类别 ${resCategories.length} 个。选中模板后注册，或注册自定义类别。`);
+    setResNote(`可启用类别 ${resTemplates.length} 个、已启用 ${resCategories.length} 个。选中一个类别后点「启用选中的类别」。`);
     if (!quiet) {
-      setStatus(`富资源模板/类别已刷新：模板 ${resTemplates.length}、类别 ${resCategories.length}`);
+      setStatus(`地点类别已刷新：可启用 ${resTemplates.length} 个、已启用 ${resCategories.length} 个`);
     }
   } catch (error) {
-    setResNote(`刷新模板/类别失败：${describeError(error)}`);
-    if (!quiet) setStatus(`刷新模板/类别失败：${describeError(error)}`, true);
+    setResNote(`刷新类别失败：${describeError(error)}`);
+    if (!quiet) setStatus(`刷新类别失败：${describeError(error)}`, true);
   }
 }
 
 async function registerResTemplate(): Promise<void> {
   const template = resTemplates.find((t) => t.id === selectedTemplateId);
   if (!template) {
-    setStatus("先刷新并选中一个类别模板", true);
+    setStatus("先刷新并选中一个类别", true);
     return;
   }
   try {
@@ -1236,20 +1349,20 @@ async function registerResTemplate(): Promise<void> {
       fields: template.fields ?? [], icon: template.icon,
       detailCard: template.detailCard, filters: template.filters,
     });
-    setStatus(`类别已注册：${category.name}（${category.id}）`);
+    setStatus(`类别「${category.name}」已启用`);
     await refreshResTemplatesAndCategories(true);
     ($("res-category-select") as HTMLSelectElement).value = category.id;
     renderResFields();
   } catch (error) {
     if (error instanceof AtlasApiError && error.status === 409) {
-      setStatus(`类别 ${template.id} 已注册（409），复用现有类别`);
+      setStatus(`类别「${template.name}」已启用，直接使用`);
       await refreshResTemplatesAndCategories(true);
       ($("res-category-select") as HTMLSelectElement).value = template.id;
       renderResFields();
       return;
     }
-    setStatus(`注册类别失败：${describeError(error)}`, true);
-    setResNote(`注册类别失败：${describeError(error)}`);
+    setStatus(`启用类别失败：${describeError(error)}`, true);
+    setResNote(`启用类别失败：${describeError(error)}`);
   }
 }
 
@@ -1257,38 +1370,37 @@ async function createResCategory(): Promise<void> {
   const id = ($("res-custom-id") as HTMLInputElement).value.trim();
   const name = ($("res-custom-name") as HTMLInputElement).value.trim();
   if (!id || !name) {
-    setStatus("自定义类别需填写 id 与名称", true);
+    setStatus("自定义类别需填写编号与名称", true);
     return;
   }
   try {
     const category = await atlas.registerResourceCategory({
       id, name, fields: [],
     });
-    setStatus(`自定义类别已注册：${category.name}（${category.id}，无字段定义）`);
+    setStatus(`自定义类别「${category.name}」已添加`);
     await refreshResTemplatesAndCategories(true);
     ($("res-category-select") as HTMLSelectElement).value = category.id;
     renderResFields();
   } catch (error) {
-    setStatus(`注册自定义类别失败：${describeError(error)}`, true);
-    setResNote(`注册自定义类别失败：${describeError(error)}`);
+    setStatus(`添加自定义类别失败：${describeError(error)}`, true);
+    setResNote(`添加自定义类别失败：${describeError(error)}`);
   }
 }
 
 function setResPickedPosition(lngLat: LngLat): void {
   resPickedPosition = lngLat;
-  $("res-position").textContent =
-    `位置：[${lngLat[0].toFixed(6)}, ${lngLat[1].toFixed(6)}]（WGS84）`;
+  $("res-position").textContent = "位置：已选好（地图上的点）";
 }
 
 async function createResourceFromForm(): Promise<void> {
   const category = currentResCategory();
   if (!category) {
-    setStatus("先注册并选择资源类别", true);
+    setStatus("先启用并选择地点类别", true);
     return;
   }
   const name = ($("res-name") as HTMLInputElement).value.trim();
   if (!name) {
-    setStatus("填写资源名称", true);
+    setStatus("填写地点名称", true);
     return;
   }
   if (!resPickedPosition) {
@@ -1312,7 +1424,7 @@ async function createResourceFromForm(): Promise<void> {
         : raw;
     });
   if (missing.length > 0) {
-    setStatus(`必填字段未填：${missing.join("、")}`, true);
+    setStatus(`还有必填项没填：${missing.join("、")}`, true);
     return;
   }
   try {
@@ -1320,11 +1432,11 @@ async function createResourceFromForm(): Promise<void> {
       categoryId: category.id, name,
       position: resPickedPosition, properties,
     });
-    setStatus(`资源已创建：${resource.name}（${resource.categoryId}，id=${resource.id}）`);
+    setStatus(`地点「${resource.name}」已添加`);
     await listResourcesFromFilter(true);
   } catch (error) {
-    setStatus(`创建资源失败：${describeError(error)}`, true);
-    setResNote(`创建资源失败：${describeError(error)}`);
+    setStatus(`添加地点失败：${describeError(error)}`, true);
+    setResNote(`添加地点失败：${describeError(error)}`);
   }
 }
 
@@ -1341,35 +1453,46 @@ async function listResourcesFromFilter(quiet = false): Promise<void> {
     });
     const shown = atlas.showResources(resResources);
     renderResList();
-    setResNote(`资源查询：${resResources.length} 个，地图显示 ${shown.count} 个` +
-      `${shown.skippedIds.length ? `，跳过坏位置 ${shown.skippedIds.join(",")}` : ""}` +
+    setResNote(`找到 ${resResources.length} 个地点，地图上显示 ${shown.count} 个` +
+      `${shown.skippedIds.length ? `（${shown.skippedIds.length} 个位置有误未显示）` : ""}` +
       "。点列表或地图图标看详情。");
-    if (!quiet) setStatus(`资源已查询：${resResources.length} 个`);
+    if (!quiet) setStatus(`找到 ${resResources.length} 个地点`);
   } catch (error) {
-    setResNote(`查询资源失败：${describeError(error)}`);
-    if (!quiet) setStatus(`查询资源失败：${describeError(error)}`, true);
+    setResNote(`查询地点失败：${describeError(error)}`);
+    if (!quiet) setStatus(`查询地点失败：${describeError(error)}`, true);
   }
 }
 
 async function deleteResource(resourceId: string): Promise<void> {
   try {
     await client.deleteResource(resourceId);
-    setStatus("资源已删除");
+    setStatus("地点已删除");
     await listResourcesFromFilter(true);
   } catch (error) {
-    setStatus(`删除资源失败：${describeError(error)}`, true);
+    setStatus(`删除地点失败：${describeError(error)}`, true);
   }
 }
 
 // ---------- 绘制交互 ----------
 function updateDrawToolAvailability(): void {
   const kind = currentLayer?.geometryType ?? "mixed";
-  const enable = (id: string, on: boolean) => {
-    ($(id) as HTMLButtonElement).disabled = !currentLayer || !on;
+  const enable = (id: string, on: boolean, label: string) => {
+    const btn = $(id) as HTMLButtonElement;
+    btn.disabled = !currentLayer || !on;
+    btn.title = !currentLayer ? "先选择或新建图层"
+      : !on ? `当前图层是${GEOMETRY_LABELS[kind] ?? kind}图层，不能${label}`
+      : label;
   };
-  enable("btn-draw-point", kind === "point" || kind === "mixed");
-  enable("btn-draw-line", kind === "line" || kind === "mixed");
-  enable("btn-draw-polygon", kind === "polygon" || kind === "mixed");
+  enable("btn-draw-point", kind === "point" || kind === "mixed", "画点");
+  enable("btn-draw-line", kind === "line" || kind === "mixed", "画线");
+  enable("btn-draw-polygon", kind === "polygon" || kind === "mixed", "画面");
+  const finishBtn = $("btn-draw-finish") as HTMLButtonElement;
+  const drawing = drawMode === "line" || drawMode === "polygon";
+  finishBtn.disabled = !drawing;
+  finishBtn.title = drawing ? "完成当前绘制" : "画线/画面时可用";
+  const cancelBtn = $("btn-draw-cancel") as HTMLButtonElement;
+  cancelBtn.disabled = drawMode === "select";
+  cancelBtn.title = drawMode === "select" ? "当前没有正在进行的操作" : "取消当前操作";
 }
 
 function setDrawMode(mode: DrawMode): void {
@@ -1388,13 +1511,15 @@ function setDrawMode(mode: DrawMode): void {
     $(id).classList.toggle("active", m === mode);
   }
   renderVertexMarkers();
+  updateDrawToolAvailability();
+  updateNextBar();
   if (mode !== "select") closeDrawerOnMobile();
   if (mode !== "select") {
     setStatus(mode === "place-asset"
-      ? "点击地图摆放所选资产"
-      : mode === "pick-resource" ? "点击地图选资源位置"
-      : mode === "point" ? "点击地图落点"
-      : "点击逐个落点，双击或「完成绘制」收尾");
+      ? "点击地图，把选中的图标/模型放下"
+      : mode === "pick-resource" ? "点击地图选地点位置"
+      : mode === "point" ? "点击地图添加地点"
+      : "逐个点击落点，双击或点「完成绘制」收尾");
   }
 }
 
@@ -1403,7 +1528,7 @@ function addFeature(geometry: GeoJSONGeometry, properties: Record<string, unknow
   const feature: EditorFeature = {
     localId: `local-${++localSeq}`,
     geometry,
-    properties: { name: `新要素 ${localSeq}`, ...properties },
+    properties: { name: `新内容 ${localSeq}`, ...properties },
     dirty: "new",
   };
   features.push(feature);
@@ -1412,7 +1537,7 @@ function addFeature(geometry: GeoJSONGeometry, properties: Record<string, unknow
   renderFeatures();
   renderFeatureList();
   renderPropertyForm();
-  setStatus(`已添加${geometryKind(geometry)}要素（未保存，点「保存到服务器」落库）`);
+  setStatus("已添加（还没保存，点底部「保存」写入服务器）");
 }
 
 function finishDraft(): void {
@@ -1434,7 +1559,7 @@ function onMapClick(lngLat: LngLat, point: [number, number]): void {
   if (drawMode === "pick-resource") {
     setResPickedPosition(lngLat);
     setDrawMode("select");
-    setStatus(`资源位置已选：[${lngLat[0].toFixed(6)}, ${lngLat[1].toFixed(6)}]`);
+    setStatus("地点位置已选好");
     return;
   }
   if (!currentLayer && drawMode !== "select") {
@@ -1452,16 +1577,16 @@ function onMapClick(lngLat: LngLat, point: [number, number]): void {
   }
   if (drawMode === "place-asset") {
     const asset = assets.find((a) => a.id === selectedAssetId);
-    if (!asset) { setStatus("先在资产列表选中一个资产", true); return; }
+    if (!asset) { setStatus("先在列表里选中一个图标或模型", true); return; }
     if (currentLayer && currentLayer.geometryType !== "point" &&
         currentLayer.geometryType !== "mixed") {
-      setStatus(`当前图层为 ${currentLayer.geometryType}，资产摆放需要点/混合图层`, true);
+      setStatus("图标/模型只能放到地点或混合图层，请先切换图层", true);
       return;
     }
     addFeature(
       { type: "Point", coordinates: [lngLat[0], lngLat[1]] },
       {
-        name: asset.name ?? "资产",
+        name: asset.name ?? "图标/模型",
         assetId: asset.id,
         assetType: asset.assetType ?? asset.type,
         assetRef: asset.objectKey ?? asset.key,
@@ -1488,7 +1613,7 @@ function onMapClick(lngLat: LngLat, point: [number, number]): void {
 
 function deleteSelected(): void {
   const feature = selectedFeature();
-  if (!feature) { setStatus("未选中要素", true); return; }
+  if (!feature) { setStatus("还没选中内容", true); return; }
   pushUndo();
   features = features.filter((f) => f.localId !== feature.localId);
   if (feature.serverId) {
@@ -1499,12 +1624,12 @@ function deleteSelected(): void {
   renderFeatureList();
   renderPropertyForm();
   setStatus(feature.serverId
-    ? "已标记删除（保存后生效，可撤销）" : "已删除未保存要素（可撤销）");
+    ? "已标记删除（保存后生效，可撤销）" : "已删除（可撤销）");
 }
 
 function applyProperties(): void {
   const feature = selectedFeature();
-  if (!feature) { setStatus("未选中要素", true); return; }
+  if (!feature) { setStatus("还没选中内容", true); return; }
   pushUndo();
   const inputs = $("property-form").querySelectorAll<HTMLInputElement>("[data-prop]");
   inputs.forEach((input) => {
@@ -1522,7 +1647,7 @@ function applyProperties(): void {
   if (feature.dirty === "clean") feature.dirty = "modified";
   renderFeatures();
   renderFeatureList();
-  setStatus(`属性已应用：${featureName(feature)}（未保存）`);
+  setStatus(`「${featureName(feature)}」已修改（还没保存）`);
 }
 
 // ---------- 初始化 ----------
@@ -1541,7 +1666,7 @@ interface TexturePackage {
 const JOB_STATUS_LABELS: Record<string, string> = {
   queued: "排队中", running: "运行中", succeeded: "已成功",
   failed: "已失败", cancelled: "已取消",
-  interrupted: "已中断（API 重启，未恢复运行）",
+  interrupted: "已中断（服务重启，未恢复运行）",
 };
 interface OfflineJob {
   id: string; type: string; status: string; persisted?: boolean;
@@ -1558,35 +1683,36 @@ async function refreshOfflinePackages(): Promise<void> {
       "/api/v1/offline/packages");
     const pkgs = res.data ?? [];
     list.innerHTML = pkgs.length
-      ? pkgs.map((p) => `<li><strong>${escapeHtml(p.id)}</strong>` +
-        `${p.sample ? "（样例）" : ""} z${p.minzoom ?? "?"}–${p.maxzoom ?? "?"} ` +
-        `${p.sizeBytes ? `${(p.sizeBytes / 1048576).toFixed(2)} MB` : ""}` +
-        `<br><span class="note">${escapeHtml(p.attribution ?? "")}</span></li>`).join("")
-      : `<li class="note">无离线包（source=${escapeHtml(res.source ?? "none")}）</li>`;
-    setStatus(`离线包清单已刷新：${pkgs.length} 个（source=${res.source ?? "?"}）`);
+      ? pkgs.map((p) => `<li><span><strong>${escapeHtml(p.name ?? p.id)}</strong>` +
+        `${p.sample ? "（样例）" : ""}<span class="meta">详细层级 ${p.minzoom ?? "?"}–${p.maxzoom ?? "?"}` +
+        `${p.sizeBytes ? ` · ${(p.sizeBytes / 1048576).toFixed(2)} MB` : ""}</span>` +
+        `${p.attribution ? `<span class="meta">${escapeHtml(p.attribution)}</span>` : ""}</span></li>`).join("")
+      : `<li class="note">暂无离线地图包</li>`;
+    setStatus(`离线地图包共 ${pkgs.length} 个`);
   } catch (error) {
-    list.innerHTML = `<li class="note">离线包清单失败：${escapeHtml(describeError(error))}</li>`;
-    setStatus(`离线包清单失败：${describeError(error)}`, true);
+    list.innerHTML = `<li class="note">离线包加载失败：${escapeHtml(describeError(error))}</li>`;
+    setStatus(`离线包加载失败：${describeError(error)}`, true);
   }
   try {
     const res = await client.request<{ data: TexturePackage[]; meta?: { source?: string; note?: string } }>(
       "/api/v1/textures");
     const pkgs = res.data ?? [];
+    const kindLabels: Record<string, string> = {
+      dem: "地形高程", hillshade: "山体阴影", imagery: "影像",
+    };
     texList.innerHTML = pkgs.length
-      ? pkgs.map((p) => `<li><label><input type="checkbox" data-texture-toggle="${escapeHtml(p.id)}" ${p.enabled ? "checked" : ""}> ` +
-        `<strong>${escapeHtml(p.id)}</strong></label> ${escapeHtml(p.kind ?? "")}` +
-        `${p.encoding ? `/${escapeHtml(p.encoding)}` : ""} ${escapeHtml(p.format ?? "")} ` +
-        `${p.tileCount ?? "?"} 片${p.synthetic ? "（合成样例）" : ""}` +
-        `<br><span class="note">${p.tileUrlTemplate ? (p.format === "mbtiles" ? "Martin 瓦片 /martin/…" : "同源瓦片 /textures/…") : "无瓦片端点"} · ` +
-        `${escapeHtml(p.license?.source ?? "")} · 到期 ${escapeHtml(p.license?.expires ?? "?")}</span></li>`).join("")
-      : `<li class="note">无纹理包（source=${escapeHtml(res.meta?.source ?? "none")}）</li>`;
+      ? pkgs.map((p) => `<li><span><label class="chk"><input type="checkbox" data-texture-toggle="${escapeHtml(p.id)}" ${p.enabled ? "checked" : ""}> ` +
+        `<strong>${escapeHtml(p.id)}</strong></label>` +
+        `<span class="meta">${kindLabels[p.kind ?? ""] ?? escapeHtml(p.kind ?? "")} · ${p.tileCount ?? "?"} 片地图块${p.synthetic ? "（合成样例）" : ""}` +
+        `${p.license?.expires ? ` · 授权到期 ${escapeHtml(p.license.expires)}` : ""}</span></span></li>`).join("")
+      : `<li class="note">暂无地形/影像包</li>`;
     texList.querySelectorAll<HTMLInputElement>("[data-texture-toggle]")
       .forEach((box) => box.addEventListener("change", () => {
         void toggleTexturePackage(box.dataset.textureToggle!, box.checked, box);
       }));
   } catch (error) {
-    texList.innerHTML = `<li class="note">纹理包清单失败：${escapeHtml(describeError(error))}</li>`;
-    setStatus(`纹理包清单失败：${describeError(error)}`, true);
+    texList.innerHTML = `<li class="note">地形/影像包加载失败：${escapeHtml(describeError(error))}</li>`;
+    setStatus(`地形/影像包加载失败：${describeError(error)}`, true);
   }
 }
 
@@ -1597,10 +1723,10 @@ async function toggleTexturePackage(
     const res = await client.request<{ data: TexturePackage & { stateNote?: string } }>(
       `/api/v1/textures/${encodeURIComponent(id)}`,
       { method: "PATCH", body: { enabled } });
-    setStatus(`纹理包 ${id} 已${res.data.enabled ? "启用" : "停用"}（${res.data.stateNote ?? "开关状态已保存"}）`);
+    setStatus(`${id} 已${res.data.enabled ? "启用" : "停用"}，设置已保存`);
   } catch (error) {
     box.checked = !enabled;
-    setStatus(`纹理包开关失败：${describeError(error)}`, true);
+    setStatus(`开关失败：${describeError(error)}`, true);
   }
 }
 
@@ -1610,7 +1736,7 @@ async function runOfflineEstimate(): Promise<void> {
     .split(",").map((v) => Number(v.trim()));
   const minZoom = Number(($("offline-minzoom") as HTMLInputElement).value);
   const maxZoom = Number(($("offline-maxzoom") as HTMLInputElement).value);
-  out.textContent = "估算中（真实调 API → offline_map.py estimate）…";
+  out.textContent = "正在估算…";
   try {
     const res = await client.request<{
       data: { gridTileCount?: number;
@@ -1622,11 +1748,11 @@ async function runOfflineEstimate(): Promise<void> {
     const est = res.data;
     const mb = (n?: number) => n === undefined ? "?" : `${(n / 1048576).toFixed(2)} MB`;
     out.textContent =
-      `网格瓦片 ${est.gridTileCount ?? "?"} 片（精确）；体积区间 ` +
+      `共 ${est.gridTileCount ?? "?"} 片地图块；打包大小约 ` +
       `${mb(est.estimatedBytes?.low)} – ${mb(est.estimatedBytes?.high)}` +
-      `（typical ${mb(est.estimatedBytes?.typical)}，假设未标定）；` +
-      `配额内：${res.withinQuota ? "是" : "否"}（上限 ${mb(res.maxEstimatedBytes)}）`;
-    setStatus("离线估算完成");
+      `（常见约 ${mb(est.estimatedBytes?.typical)}，估算未经实测标定）；` +
+      `${res.withinQuota ? "在允许大小内" : "超出允许大小"}（上限 ${mb(res.maxEstimatedBytes)}）`;
+    setStatus("打包大小估算完成");
   } catch (error) {
     out.textContent = `估算失败：${describeError(error)}`;
     setStatus(`离线估算失败：${describeError(error)}`, true);
@@ -1643,27 +1769,27 @@ async function refreshOfflineJobs(): Promise<void> {
     const jobs = [...(offline.data ?? []), ...(texture.data ?? [])]
       .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
     list.innerHTML = jobs.length
-      ? jobs.map((j) => `<li><button type="button" data-job-log="${escapeHtml(j.id)}" data-job-type="${escapeHtml(j.type)}">日志</button> ` +
-        `<strong>${j.type === "texture" ? "纹理" : "离线地图"}</strong> ${escapeHtml(j.params?.name ?? "")} ` +
-        `${escapeHtml(JOB_STATUS_LABELS[j.status] ?? j.status)}${j.progress?.stage ? `/${escapeHtml(j.progress.stage)}` : ""}` +
-        `${j.createdAt ? ` <span class="note">${escapeHtml(j.createdAt)}</span>` : ""}` +
-        `${j.progress?.percent != null ? ` ${j.progress.percent}%` : ""}` +
-        `${j.error ? `<br><span class="note">${escapeHtml(j.error.code ?? "")} ${escapeHtml(j.error.message ?? "")}</span>` : ""}</li>`).join("")
-      : `<li class="note">暂无离线/纹理任务（本租户）</li>`;
+      ? jobs.map((j) => `<li><span><strong>${j.type === "texture" ? "地形/影像包" : "离线地图包"}</strong> ${escapeHtml(j.params?.name ?? "")}` +
+        `<span class="meta">${escapeHtml(JOB_STATUS_LABELS[j.status] ?? j.status)}` +
+        `${j.createdAt ? ` · ${escapeHtml(j.createdAt.slice(0, 16).replace("T", " "))}` : ""}` +
+        `${j.progress?.percent != null ? ` · ${j.progress.percent}%` : ""}</span>` +
+        `${j.error ? `<span class="meta">${escapeHtml(j.error.message ?? "")}</span>` : ""}</span>` +
+        `<button type="button" data-job-log="${escapeHtml(j.id)}" data-job-type="${escapeHtml(j.type)}">${uxIcon("list")}日志</button></li>`).join("")
+      : `<li class="note">暂无任务记录</li>`;
     list.querySelectorAll<HTMLButtonElement>("[data-job-log]")
       .forEach((btn) => btn.addEventListener("click", () => {
         void showOfflineJobLog(btn.dataset.jobType!, btn.dataset.jobLog!);
       }));
-    setStatus(`任务列表已刷新：${jobs.length} 个`);
+    setStatus(`任务记录共 ${jobs.length} 条`);
   } catch (error) {
-    list.innerHTML = `<li class="note">任务列表失败：${escapeHtml(describeError(error))}</li>`;
-    setStatus(`任务列表失败：${describeError(error)}`, true);
+    list.innerHTML = `<li class="note">任务记录加载失败：${escapeHtml(describeError(error))}</li>`;
+    setStatus(`任务记录加载失败：${describeError(error)}`, true);
   }
 }
 
 async function showOfflineJobLog(type: string, id: string): Promise<void> {
   const pre = $("offline-job-log");
-  pre.textContent = "日志加载中…";
+  pre.textContent = "正在加载日志…";
   try {
     if (type === "texture") {
       const res = await client.request<{ data: OfflineJob & { log?: string[] } }>(
@@ -1675,10 +1801,10 @@ async function showOfflineJobLog(type: string, id: string): Promise<void> {
       }>(`/api/v1/offline/jobs/${encodeURIComponent(id)}/log`);
       pre.textContent = res.data.lines
         .map((l) => typeof l === "string" ? l : l.line ?? "").join("\n") ||
-        `（无日志，状态 ${res.data.status}）`;
+        `（暂无日志，状态：${JOB_STATUS_LABELS[res.data.status] ?? res.data.status}）`;
     }
   } catch (error) {
-    pre.textContent = `日志失败：${describeError(error)}`;
+    pre.textContent = `日志加载失败：${describeError(error)}`;
   }
 }
 
@@ -1686,9 +1812,9 @@ async function main(): Promise<void> {
   const styleUrl = "/basemap/style.json";
   const basemapStyle = await probeBasemap(styleUrl);
   if (!basemapStyle) {
-    showBanner("底图样式不可用，已降级为空底图：图层编辑与落库不受影响。");
+    showBanner("底图暂时加载不出来，已用空白底图继续：绘制和保存不受影响。");
   } else if (!("glyphs" in basemapStyle)) {
-    showBanner("标注文字降级：样例底图包未含 glyph 字体，道路名/地名文字不显示；几何底图与编辑功能正常。");
+    showBanner("地图上的道路名、地名文字暂时不显示，编辑功能正常。");
   }
   atlas = new AtlasMap({
     container: "map",
@@ -1702,14 +1828,13 @@ async function main(): Promise<void> {
     center: [121.5005, 31.2365],
     zoom: 14.5,
     onError: (error) => {
-      if (error.degraded) showBanner(`降级运行：${error.message}`);
+      if (error.degraded) showBanner(`部分功能降级运行：${error.message}`);
     },
   });
   atlas.on("feature:click", ({ features: hits }) => {
     const hit = hits.find((f) => f.layerId && f.layerId !== "atlas-scene-objects");
     if (hit) {
-      setStatus(`点选图层要素 ${hit.label ?? hit.id}（图层 ${hit.layerId}` +
-        `${hit.snapshotVersion !== undefined ? `，快照 v${hit.snapshotVersion}` : ""}）`);
+      setStatus(`已点选：${hit.label ?? "图层内容"}${hit.snapshotVersion !== undefined ? `（历史版本 v${hit.snapshotVersion}）` : ""}`);
     }
   });
   atlas.on("resource:click", ({ resource }) => showResourceDetail(resource));
@@ -1733,25 +1858,25 @@ async function main(): Promise<void> {
     export: { filename: "atlasforge-editor" },
     "layers-control": {
       layers: [
-        { id: "editor-fill", label: "要素面" },
-        { id: "editor-line", label: "要素线" },
-        { id: "editor-circle", label: "要素点" },
+        { id: "editor-fill", label: "区域" },
+        { id: "editor-line", label: "路线" },
+        { id: "editor-circle", label: "地点" },
       ],
     },
     legend: {
       targets: {
-        "editor-fill": "要素面", "editor-line": "要素线",
-        "editor-circle": "要素点",
+        "editor-fill": "区域", "editor-line": "路线",
+        "editor-circle": "地点",
       },
     },
     temporal: {
       interval: 1200,
       frames: [
-        { title: "第 1 帧：要素面", layers: [
+        { title: "第 1 帧：区域", layers: [
           { id: "editor-fill", type: "fill", source: EDIT_SOURCE,
             paint: { "fill-opacity": 0.45 } },
         ] },
-        { title: "第 2 帧：要素线/点", layers: [
+        { title: "第 2 帧：路线/地点", layers: [
           { id: "editor-line", type: "line", source: EDIT_SOURCE,
             paint: { "line-opacity": 1 } },
           { id: "editor-circle", type: "circle", source: EDIT_SOURCE,
@@ -1796,7 +1921,7 @@ async function main(): Promise<void> {
   $("btn-fly-huangshan").addEventListener("click", () => {
     atlas.map.flyTo({ center: [118.169, 30.107], zoom: 12.5, duration: 1200 });
     closeDrawerOnMobile();
-    toolsLog("已飞到黄山 DEM 范围，勾选「高程查询」后点击地图查高程");
+    toolsLog("已飞到黄山，勾选「高程查询」后点击地图查海拔");
   });
   $("btn-fly-lujiazui").addEventListener("click", () => {
     atlas.map.flyTo({ center: [121.5005, 31.2365], zoom: 14.5, duration: 1200 });
@@ -1813,13 +1938,13 @@ async function main(): Promise<void> {
     const feature = data.features.find((f) => String(f.id) === String(data.id));
     if (!feature) return;
     if (!currentLayer) {
-      toolsLog("Terra 绘制完成但未选择图层：未转入编辑态，请先选图层再绘制");
+      toolsLog("绘制完成但还没选图层：内容未转入，请先选图层再绘制");
       return;
     }
     const kind = currentLayer.geometryType ?? "mixed";
     const geomKind = geometryKind(feature.geometry);
     if (kind !== "mixed" && kind !== geomKind) {
-      toolsLog(`Terra 要素类型 ${geomKind} 与图层类型 ${kind} 不符，未转入`);
+      toolsLog("绘制的形状和当前图层对不上，内容未转入");
       return;
     }
     const { mode: _mode, ...props } = feature.properties ?? {};
@@ -1828,7 +1953,7 @@ async function main(): Promise<void> {
       removeFeatures: (ids: string[]) => void;
     }>("draw");
     drawApi?.removeFeatures([data.id]);
-    toolsLog("Terra 绘制已转入当前图层编辑态（未保存，点「保存到服务器」落库）");
+    toolsLog("绘制内容已转入当前图层（还没保存，点底部「保存」写入服务器）");
   });
   atlas.map.on("styledata", () => {
     if (!atlas.map.getSource(EDIT_SOURCE)) {
@@ -1853,8 +1978,9 @@ async function main(): Promise<void> {
       finishDraft();
     }
   });
-  setStatus(`地图就绪：basemap=${state.basemap} worker=${state.worker}。` +
-    (accessKey ? "已载入保存的 key，刷新图层中…" : "填入 access_key 后开始。"));
+  setStatus(accessKey
+    ? "地图已就绪，正在用保存的密钥连接…"
+    : "地图已就绪，先填访问密钥连接服务。");
 
   initSidebar();
   // 密钥
@@ -1863,7 +1989,7 @@ async function main(): Promise<void> {
   if (accessKey) {
     setConn("idle", "已保存密钥，连接确认中…");
   } else {
-    setConn("idle", "未填写 access_key");
+    setConn("idle", "还没连接");
     ($("conn-details") as HTMLDetailsElement).open = true;
   }
   $("btn-save-key").addEventListener("click", () => {
@@ -1872,8 +1998,8 @@ async function main(): Promise<void> {
     else localStorage.removeItem(KEY_STORAGE);
     client = new AtlasClient({ baseUrl: "", accessKey: accessKey || undefined });
     atlas.setAccessKey(accessKey || undefined);
-    setConn("idle", accessKey ? "已保存密钥，连接确认中…" : "未填写 access_key");
-    setStatus(accessKey ? "密钥已保存到本机 localStorage，刷新图层/资产…" : "密钥已清除");
+    setConn("idle", accessKey ? "已保存密钥，连接确认中…" : "还没连接");
+    setStatus(accessKey ? "密钥已保存，正在连接…" : "密钥已清除");
     void refreshLayers(true);
     void refreshAssets();
     void refreshResTemplatesAndCategories(true);
@@ -1885,8 +2011,8 @@ async function main(): Promise<void> {
     localStorage.removeItem(KEY_STORAGE);
     client = new AtlasClient({ baseUrl: "" });
     atlas.setAccessKey(undefined);
-    setConn("idle", "未填写 access_key");
-    setStatus("密钥已清除（localStorage 已移除）");
+    setConn("idle", "还没连接");
+    setStatus("密钥已清除");
   });
 
   // 图层/模板
@@ -1939,7 +2065,7 @@ async function main(): Promise<void> {
   $("btn-upload-asset").addEventListener("click", () => void uploadAsset());
   $("btn-refresh-assets").addEventListener("click", () => void refreshAssets());
   $("btn-place-asset").addEventListener("click", () => {
-    if (!selectedAssetId) { setStatus("先在资产列表选中一个资产", true); return; }
+    if (!selectedAssetId) { setStatus("先在列表里选中一个图标或模型", true); return; }
     setDrawMode("place-asset");
   });
   // 富资源分类管理（第 2 期）
@@ -1955,7 +2081,7 @@ async function main(): Promise<void> {
   $("btn-res-center").addEventListener("click", () => {
     const center = atlas.map.getCenter();
     setResPickedPosition([center.lng, center.lat]);
-    setStatus(`资源位置已用地图中心点：[${center.lng.toFixed(6)}, ${center.lat.toFixed(6)}]`);
+    setStatus("已用地图中心作为地点位置");
   });
   $("btn-res-create").addEventListener("click",
     () => void createResourceFromForm());
@@ -1980,6 +2106,7 @@ async function main(): Promise<void> {
 
   updateDrawToolAvailability();
   refreshUndoButtons();
+  updateNextBar();
   renderLayerList();
   renderFeatureList();
   renderPropertyForm();
@@ -1998,6 +2125,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  showBanner(`编辑器初始化失败：${describeError(error)}`);
-  setStatus(`初始化失败：${describeError(error)}`, true);
+  showBanner(`编辑器打开失败，请刷新重试（${describeError(error)}）`);
+  setStatus(`打开失败：${describeError(error)}`, true);
 });

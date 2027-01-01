@@ -68,8 +68,8 @@ export function ellipsoidTerrainState(reason?: string): CesiumTerrainState {
     bounds: null,
     credit: null,
     note: reason
-      ? `Cesium 降级椭球地形：${reason}（无真实高程，明示不冒充真地形）`
-      : "Cesium 椭球地形：未配置 quantized-mesh terrainUrl，无真实高程",
+      ? `真实地形没能加载，地面暂时是平的：${reason}`
+      : "未配置真实地形，地面是平的",
   };
 }
 
@@ -80,15 +80,14 @@ export function quantizedMeshTerrainState(
   if (!url) return ellipsoidTerrainState();
   const bounds = options.terrainBounds ?? null;
   const boundsNote = bounds
-    ? `真实高程范围 lng ${bounds[0]}..${bounds[2]}、lat ${bounds[1]}..${bounds[3]}，`
-      + "范围外羽化过渡至椭球（高程 0，非真实地形）"
-    : "DEM 范围未声明，范围外为椭球高程（非真实地形）";
+    ? "黄山范围内是真实高度，范围外平滑过渡到平地"
+    : "真实高度范围未声明，范围外为平地";
   return {
     kind: "quantized-mesh",
     url,
     bounds,
     credit: options.terrainCredit ?? null,
-    note: `Cesium 真地形已加载（quantized-mesh 同源供给：${url}）；${boundsNote}`,
+    note: `真实地形已加载；${boundsNote}`,
   };
 }
 

@@ -17,39 +17,47 @@
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2937; }
-  header, #banner, footer { flex: none; }
-  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e5e7eb; }
-  header h1 { font-size: 17px; margin: 0; }
+  body { margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--ux-ink, #1f2937); font-size: var(--ux-fs-body, 13px); }
+  header, #banner, #nextbar, footer { flex: none; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--ux-border-soft, #e6eaf0); flex-wrap: wrap; }
+  header h1 { font-size: var(--ux-fs-title, 17px); margin: 0; color: var(--ux-ink-strong, #111827); }
   header .logo { width: 30px; height: 30px; flex: none; display: block; }
-  header .sub { font-size: 12px; color: #6b7280; }
-  #banner { display: none; padding: 8px 16px; background: #fef3c7; color: #92400e; font-size: 13px; border-bottom: 1px solid #f59e0b; }
+  header .sub { font-size: var(--ux-fs-note, 12px); color: var(--ux-muted, #6b7280); }
+  header nav { margin-left: auto; display: flex; gap: 8px; }
+  header nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border: 1px solid var(--ux-border, #d8dee6); border-radius: var(--ux-radius, 8px); color: var(--ux-accent, #2563eb); text-decoration: none; font-size: var(--ux-fs-body, 13px); font-weight: 600; background: var(--ux-surface, #fff); }
+  header nav a:hover { background: var(--ux-surface-hover, #f1f5f9); }
+  header nav a.primary { background: var(--ux-accent, #2563eb); border-color: var(--ux-accent, #2563eb); color: var(--ux-on-accent, #fff); }
+  #banner { display: none; padding: 8px 16px; background: var(--ux-warn-soft, #fef3c7); color: var(--ux-warn, #92400e); font-size: var(--ux-fs-body, 13px); border-bottom: 1px solid #f59e0b; }
   #banner.show { display: block; }
   main { display: flex; flex: 1; min-height: 0; }
   #map { flex: 1; min-width: 0; min-height: 0; }
-  aside { width: 340px; min-height: 0; overflow-y: auto; border-left: 1px solid #e5e7eb; display: flex; flex-direction: column; }
-  aside section { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }
-  aside h2 { font-size: 13px; margin: 0 0 8px; color: #374151; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button { min-height: 40px; padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
-  button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
-  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
-  details.note-details { margin-top: 8px; }
-  details.note-details summary { font-size: 12px; color: #6b7280; cursor: pointer; min-height: 28px; }
-  label.chk { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
-  #results { font-size: 13px; min-height: 44px; }
-  #results .empty { color: #9ca3af; }
+  aside { width: 348px; min-height: 0; overflow-y: auto; border-left: 1px solid var(--ux-border-soft, #e6eaf0); display: flex; flex-direction: column; background: var(--ux-surface, #fff); }
+  aside section { padding: 12px 14px; border-bottom: 1px solid var(--ux-border-soft, #e6eaf0); }
+  aside h2 { font-size: var(--ux-fs-section, 14px); margin: 0 0 4px; color: var(--ux-ink-strong, #111827); display: flex; align-items: center; gap: 6px; }
+  aside h2 .ux-icon { color: var(--ux-accent, #2563eb); }
+  .sec-note { font-size: var(--ux-fs-note, 12px); color: var(--ux-muted, #6b7280); margin: 0 0 10px; line-height: 1.5; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--ux-border, #d8dee6); border-radius: var(--ux-radius, 8px); background: var(--ux-surface, #fff); cursor: pointer; font-size: var(--ux-fs-body, 13px); color: var(--ux-ink, #1f2937); display: inline-flex; align-items: center; }
+  button:hover { background: var(--ux-surface-hover, #f1f5f9); }
+  button.active { background: var(--ux-accent, #2563eb); color: var(--ux-on-accent, #fff); border-color: var(--ux-accent, #2563eb); }
+  button.primary { background: var(--ux-accent, #2563eb); color: var(--ux-on-accent, #fff); border-color: var(--ux-accent, #2563eb); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--ux-accent, #2563eb); outline-offset: 2px; }
+  label.chk { font-size: var(--ux-fs-body, 13px); display: inline-flex; gap: 5px; align-items: center; min-height: 40px; cursor: pointer; }
+  label.chk input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--ux-accent, #2563eb); cursor: pointer; }
+  input[type="text"], input[type="password"], select { min-height: 40px; padding: 6px 10px; border: 1px solid var(--ux-border, #d8dee6); border-radius: var(--ux-radius, 8px); font-size: var(--ux-fs-body, 13px); min-width: 0; color: var(--ux-ink, #1f2937); background: var(--ux-surface, #fff); }
+  input[type="text"], input[type="password"] { flex: 1; }
+  input[type="range"] { min-height: 40px; }
+  .note { font-size: var(--ux-fs-note, 12px); color: var(--ux-muted, #6b7280); margin: 6px 0 0; line-height: 1.55; }
+  #results { font-size: var(--ux-fs-body, 13px); min-height: 24px; margin-top: 8px; }
+  #results .empty { color: var(--ux-muted, #6b7280); }
   #results li { margin: 3px 0; }
-  #log { flex: 1 0 140px; min-height: 140px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.6; padding: 10px 14px; background: #f9fafb; white-space: pre-wrap; word-break: break-all; }
-  #p2-log { max-height: 180px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.6; padding: 8px 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; white-space: pre-wrap; word-break: break-all; margin-top: 8px; }
-  #p2-key { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; }
-  select, input[type="range"] { font-size: 13px; }
-  footer { padding: 6px 16px; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; }
+  footer { padding: 6px 16px; font-size: var(--ux-fs-note, 12px); color: var(--ux-muted, #6b7280); border-top: 1px solid var(--ux-border-soft, #e6eaf0); }
   @media (max-width: 760px) {
+    header .sub { display: none; }
     main { flex-direction: column; overflow-y: auto; }
-    #map { flex: none; height: 55vh; height: 55dvh; }
-    aside { width: auto; flex: none; border-left: none; }
-    #log { flex: none; max-height: 220px; }
+    #map { flex: none; height: 52vh; height: 52dvh; }
+    aside { width: auto; flex: none; border-left: none; overflow: visible; }
   }
 </style>
 </head>
@@ -57,126 +65,146 @@
 <header>
   <img class="logo" src="./__LOGO_SVG__" alt="AtlasForge logo" width="30" height="30" data-testid="site-logo">
   <h1>AtlasForge 演示</h1>
-  <span class="sub">MapLibre 主引擎 · Scene JSON · 点选 / 框选 / 事件 hook（陆家嘴示例场景，WGS84）</span>
-  <a href="/" style="font-size:13px;color:#2563eb">← 首页</a>
-  <a href="/editor/" data-testid="editor-link" style="font-size:13px;color:#2563eb">图层编辑器 →</a>
+  <span class="sub">不用登录就能试：勾选工具、切三维、看黄山地形（陆家嘴示例）</span>
+  <nav>
+    <a href="/" data-icon="home">首页</a>
+    <a href="/editor/" data-testid="editor-link" data-icon="pen" class="primary">去编辑器自己画</a>
+  </nav>
 </header>
 <div id="banner" role="alert"></div>
+<div id="nextbar" class="ux-nextbar" data-testid="nextbar" aria-live="polite"></div>
 <main>
   <div id="map" aria-label="地图"></div>
   <aside>
-    <section>
-      <h2>交互</h2>
-      <div class="row">
-        <button id="btn-box" type="button">框选模式</button>
-        <label class="chk"><input type="checkbox" id="chk-append"> 追加</label>
-        <label class="chk"><input type="checkbox" id="chk-invert"> 反选</label>
-        <button id="btn-clear" type="button">清除选择</button>
-        <button id="btn-api" type="button">查底图清单(API)</button>
-      </div>
-      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">点选标注/路径/区域，或开启框选后拖拽画框。access_key 可经 URL 参数 <code>?access_key=</code> 传入（只读低配额）。</p>
-    </section>
     <section id="tools-section">
-      <h2>插件清单（勾选激活）</h2>
+      <h2 data-icon="puzzle">试用工具</h2>
+      <p class="sec-note">勾选即打开、取消即关闭，刷新后自动恢复上次勾选。</p>
       <div id="tool-checklist" data-testid="tool-checklist"></div>
-      <div class="row" style="margin-top:8px">
-        <button id="btn-tool-fail" data-testid="tool-fail-btn" type="button">模拟单插件加载失败</button>
-      </div>
-      <details class="note-details">
-        <summary>说明</summary>
-        <p style="font-size:12px;color:#6b7280;margin:6px 0 0">勾选即激活、取消即停用清理，勾选保存在本机浏览器、刷新自动恢复。每工具独立 chunk 懒加载，单插件失败隔离明示，不影响地图与其它工具。高程为黄山 DEM（飞到黄山后点击查值，范围外明示无数据）；沿路吸附用陆家嘴环路演示路网（非导航数据）。绘制选 Terra Draw（Geoman 落选）；图层控制/鹰眼为自研等价（见 docs/PLUGINS.md）。</p>
+      <details class="ux-adv">
+        <summary>高级：故障隔离演示</summary>
+        <div class="row">
+          <button id="btn-tool-fail" data-testid="tool-fail-btn" type="button" data-icon="alert">模拟一个工具加载失败</button>
+        </div>
+        <p class="note">单个工具失败只会在清单里标红说明，地图和其它工具不受影响。每个工具独立加载，未勾选不占资源；高程查询在黄山范围内有效，沿路吸附用陆家嘴环路演示路线（非导航数据）。</p>
       </details>
-      <div id="tools-log" data-testid="tools-log" style="max-height:140px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">工具日志：勾选上方插件逐个激活/停用。</div>
-    </section>
-    <section>
-      <h2>图层演示（第 1 期）</h2>
-      <div class="row">
-        <input type="password" id="layer-key" data-testid="layer-key-input" placeholder="access_key（只读即可加载）" autocomplete="off" style="flex:1;min-width:0;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px">
-      </div>
-      <div class="row">
-        <input type="text" id="layer-id" data-testid="layer-id-input" placeholder="图层 id" style="flex:1;min-width:0;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px">
-        <label class="chk"><input type="checkbox" id="chk-cluster" data-testid="cluster-checkbox"> 聚合展示</label>
-      </div>
-      <div class="row">
-        <button id="btn-load-layer" data-testid="load-layer-btn" type="button">加载图层</button>
-        <button id="btn-toggle-layer" data-testid="toggle-layer-btn" type="button">显/隐</button>
-        <button id="btn-aggregate" data-testid="aggregate-btn" type="button">后端聚合</button>
-      </div>
-      <div class="row">
-        <input type="text" id="snapshot-id" data-testid="snapshot-id-input" placeholder="快照 id" style="flex:1;min-width:0;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px">
-        <button id="btn-switch-snapshot" data-testid="switch-snapshot-btn" type="button">切换快照</button>
-      </div>
-      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">填 key 与图层 id 后真实拉取渲染点/线/面；聚合为展示口径。建图层/绘制/发布请用<a href="/editor/">编辑器</a>。</p>
-    </section>
-    <section id="p2-section">
-      <h2>第 2 期演示（拓扑 / 路网 / 轨迹围栏 / 富资源）</h2>
-      <div class="row">
-        <input type="password" id="p2-key" data-testid="p2-key-input" placeholder="access_key（拓扑/轨迹/资源需相应 scope）" autocomplete="off">
-      </div>
-      <div class="row">
-        <button id="p2-topology-btn" data-testid="p2-topology-btn" type="button">拓扑 contains/buffer/nearest</button>
-        <button id="p2-route-btn" data-testid="p2-route-btn" type="button">导入演示路网→路径/等时圈</button>
-      </div>
-      <div class="row">
-        <button id="p2-geofence-btn" data-testid="p2-geofence-btn" type="button">创建围栏+订阅事件</button>
-        <button id="p2-track-btn" data-testid="p2-track-btn" type="button">上报轨迹（含 gap）</button>
-      </div>
-      <div class="row">
-        <button id="p2-play-btn" data-testid="p2-play-btn" type="button">回放播放</button>
-        <button id="p2-pause-btn" data-testid="p2-pause-btn" type="button">暂停</button>
-        <select id="p2-speed" data-testid="p2-speed-select" aria-label="回放倍速">
-          <option value="1">1×</option>
-          <option value="10">10×</option>
-          <option value="60" selected>60×</option>
-          <option value="300">300×</option>
-        </select>
-        <label class="chk"><input type="checkbox" id="p2-follow" data-testid="p2-follow-checkbox"> 跟随</label>
-      </div>
-      <div class="row">
-        <input type="range" id="p2-seek" data-testid="p2-seek-range" min="0" max="1000" value="0" style="flex:1" aria-label="回放进度">
-      </div>
-      <div class="row">
-        <button id="p2-resource-btn" data-testid="p2-resource-btn" type="button">注册酒店/景点类别+建资源</button>
-        <select id="p2-resource-filter" data-testid="p2-resource-filter-select" aria-label="资源类别筛选">
-          <option value="">全部类别</option>
-          <option value="hotel">酒店</option>
-          <option value="scenic">景点</option>
-        </select>
-      </div>
-      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">全部走真实后端 API；路网为陆家嘴真实道路走向的少量演示 LineString，非导航数据。轨迹为一组真实采样时刻的演示点（含一个 gap，断开不插值）。结果、engine 与 note 口径在下方明示，错误不吞。</p>
-      <div id="p2-log" data-testid="p2-log">第 2 期演示日志：填 access_key 后点上方按钮。</div>
+      <details class="ux-log">
+        <summary data-icon="list">工具日志</summary>
+        <div id="tools-log" data-testid="tools-log" class="ux-log-body">勾选上方工具后，这里记录打开/关闭结果。</div>
+      </details>
     </section>
     <section id="p3-section">
-      <h2>第 3 期三维演示（Cesium 真三维）</h2>
+      <h2 data-icon="cube">三维与地形</h2>
+      <p class="sec-note">切到三维看立体楼宇，或飞到黄山看真实山地起伏。</p>
       <div class="row">
-        <button id="btn-view-3d" data-testid="view-3d-btn" type="button">切换到 3D</button>
-        <button id="btn-tiles3d" data-testid="tiles3d-btn" type="button">加载 3D Tiles 样例</button>
-        <button id="btn-fly-3d" data-testid="fly-3d-btn" type="button">三维飞到陆家嘴</button>
-        <button id="btn-fly-terrain-3d" data-testid="fly-terrain-3d-btn" type="button">真地形飞黄山</button>
+        <button id="btn-view-3d" data-testid="view-3d-btn" type="button" class="primary" data-icon="cube">切换到三维</button>
+        <button id="btn-fly-terrain-3d" data-testid="fly-terrain-3d-btn" type="button" data-icon="mountain">飞到黄山看地形</button>
       </div>
-      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">Cesium 懒加载独立 chunk、同源静态资源、零境外请求、无 ion token；地形为黄山 quantized-mesh 真地形（同源 /terrain/huangshan/，由 terrarium DEM 反解生成，Terrain: AWS Terrain Tiles / SRTM，SRTM 约 30m 分辨率），真实高程仅在黄山 DEM 范围内，范围外羽化过渡至椭球（陆家嘴即椭球高程），加载失败降级椭球并在日志明示；无卫星影像底图（纯色地表 + 同源 hillshade 阴影叠加 + 顶点法线光照呈现起伏明暗，固定西北光避免夜间全黑）。Scene 标注/路径/区域/glTF 模型与 2D 共用同一份对象，切换不丢；3D Tiles 为陆家嘴地标体块样例（近似坐标/真实高度量级，示意几何）。</p>
-      <div id="p3-log" data-testid="p3-log" style="max-height:120px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">三维日志：点「切换到 3D」懒加载 Cesium。</div>
-    </section>
-    <section id="texture-section">
-      <h2>离线纹理 / 地形（黄山样例包）</h2>
       <div class="row">
-        <label class="chk"><input type="checkbox" id="chk-terrain" data-testid="terrain-checkbox"> 地形 DEM</label>
+        <button id="btn-tiles3d" data-testid="tiles3d-btn" type="button" data-icon="building">加载立体楼宇样例</button>
+        <button id="btn-fly-3d" data-testid="fly-3d-btn" type="button" data-icon="compass">三维飞回陆家嘴</button>
+      </div>
+      <div class="row">
+        <span id="texture-section" hidden></span><label class="chk"><input type="checkbox" id="chk-terrain" data-testid="terrain-checkbox"> 平面地形起伏</label>
         <label class="chk"><input type="checkbox" id="chk-hillshade" data-testid="hillshade-checkbox"> 山体阴影</label>
-        <label class="chk"><input type="checkbox" id="chk-imagery" data-testid="imagery-checkbox"> 影像</label>
-        <button id="btn-fly-huangshan" data-testid="fly-huangshan-btn" type="button">飞到黄山</button>
+        <label class="chk"><input type="checkbox" id="chk-imagery" data-testid="imagery-checkbox"> 影像底图</label>
+        <button id="btn-fly-huangshan" data-testid="fly-huangshan-btn" type="button" data-icon="mountain">平面飞到黄山</button>
       </div>
-      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">黄山 DEM（terrarium 编码，z10–13）与 hillshade 为真实公开地形样例（AWS Terrain Tiles / SRTM，须署名），同源 /textures/ 供给、断网可开；开启后自动飞到黄山区域。影像开关真实查 API 纹理清单：无影像包时明示不加载，不造假图层。</p>
-      <div id="tex-log" data-testid="tex-log" style="max-height:120px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">纹理日志：勾选地形/山体阴影加载黄山样例。</div>
+      <details class="ux-adv">
+        <summary>地形数据说明</summary>
+        <p class="note">黄山高程为真实公开地形数据（AWS Terrain Tiles / SRTM，约 30 米分辨率，须署名），只在黄山范围内是真实高度，范围外平滑过渡到平面；没有卫星影像，用山体阴影呈现起伏。立体楼宇为陆家嘴地标示意模型（位置近似、高度量级真实）。影像底图会先查可用清单，没有影像包时会明说、不造假图层。全部资源本站供给，断网也能打开。</p>
+      </details>
+      <details class="ux-log">
+        <summary data-icon="list">三维日志</summary>
+        <div id="p3-log" data-testid="p3-log" class="ux-log-body">点「切换到三维」后，这里记录加载结果。</div>
+        <div id="tex-log" data-testid="tex-log" class="ux-log-body">勾选地形/阴影后，这里记录加载结果。</div>
+      </details>
     </section>
     <section>
-      <h2>点选 / 框选结果</h2>
-      <div id="results"><span class="empty">尚未选择</span></div>
+      <h2 data-icon="cursor">点选与框选</h2>
+      <p class="sec-note">直接点击地图上的标注、路线或区域；或打开框选后拖拽画框。</p>
+      <div class="row">
+        <button id="btn-box" type="button" data-icon="box-select">框选模式</button>
+        <label class="chk"><input type="checkbox" id="chk-append"> 追加选择</label>
+        <label class="chk"><input type="checkbox" id="chk-invert"> 反选</label>
+        <button id="btn-clear" type="button" data-icon="close">清除选择</button>
+      </div>
+      <div id="results"><span class="empty">尚未选择，点一下地图试试</span></div>
     </section>
-    <section style="border-bottom:none;padding-bottom:4px"><h2>事件日志（含中间件审计）</h2></section>
-    <div id="log"></div>
+    <section>
+      <details class="ux-adv" id="advanced-demo">
+        <summary data-icon="sliders">高级演示（需要访问密钥）</summary>
+        <p class="note">以下演示会读取服务器上的真实图层与计算结果，需要填访问密钥；没有密钥时可以跳过，不影响上面试用。</p>
+        <h2 data-icon="layers" style="margin-top:14px">加载已保存的图层</h2>
+        <div class="row">
+          <input type="password" id="layer-key" data-testid="layer-key-input" placeholder="访问密钥（只读即可）" autocomplete="off" aria-label="访问密钥">
+        </div>
+        <div class="row">
+          <input type="text" id="layer-id" data-testid="layer-id-input" placeholder="图层编号" aria-label="图层编号">
+          <label class="chk"><input type="checkbox" id="chk-cluster" data-testid="cluster-checkbox"> 密集处合并显示</label>
+        </div>
+        <div class="row">
+          <button id="btn-load-layer" data-testid="load-layer-btn" type="button" data-icon="layers">加载图层</button>
+          <button id="btn-toggle-layer" data-testid="toggle-layer-btn" type="button" data-icon="eye">显示 / 隐藏</button>
+          <button id="btn-aggregate" data-testid="aggregate-btn" type="button" data-icon="grid" title="后端聚合统计">密集程度统计</button>
+          <button id="btn-api" type="button" data-icon="database" title="查询底图清单接口">查底图清单</button>
+        </div>
+        <div class="row">
+          <input type="text" id="snapshot-id" data-testid="snapshot-id-input" placeholder="历史版本编号" aria-label="历史版本编号">
+          <button id="btn-switch-snapshot" data-testid="switch-snapshot-btn" type="button" data-icon="camera" title="切换到某个已发布版本">查看历史版本</button>
+        </div>
+        <p class="note">新建图层、绘制和发布请去<a href="/editor/">编辑器</a>。</p>
+        <h2 id="p2-section" data-icon="route" style="margin-top:16px">空间计算与轨迹</h2>
+        <p class="sec-note">判断位置关系、规划路线、电子围栏与轨迹回放，全部由服务器真实计算。</p>
+        <div class="row">
+          <input type="password" id="p2-key" data-testid="p2-key-input" placeholder="访问密钥" autocomplete="off" aria-label="访问密钥（空间计算）">
+        </div>
+        <div class="row">
+          <button id="p2-topology-btn" data-testid="p2-topology-btn" type="button" data-icon="search" title="包含判断 / 缓冲区 / 最近地标">位置关系判断</button>
+          <button id="p2-route-btn" data-testid="p2-route-btn" type="button" data-icon="route">路线与可达范围</button>
+        </div>
+        <div class="row">
+          <button id="p2-geofence-btn" data-testid="p2-geofence-btn" type="button" data-icon="fence">创建电子围栏</button>
+          <button id="p2-track-btn" data-testid="p2-track-btn" type="button" data-icon="route">上报一条轨迹</button>
+        </div>
+        <div class="row">
+          <button id="p2-play-btn" data-testid="p2-play-btn" type="button" data-icon="play">回放轨迹</button>
+          <button id="p2-pause-btn" data-testid="p2-pause-btn" type="button" data-icon="pause">暂停</button>
+          <select id="p2-speed" data-testid="p2-speed-select" aria-label="回放倍速">
+            <option value="1">1×</option>
+            <option value="10">10×</option>
+            <option value="60" selected>60×</option>
+            <option value="300">300×</option>
+          </select>
+          <label class="chk"><input type="checkbox" id="p2-follow" data-testid="p2-follow-checkbox"> 跟随</label>
+        </div>
+        <div class="row">
+          <input type="range" id="p2-seek" data-testid="p2-seek-range" min="0" max="1000" value="0" style="flex:1" aria-label="回放进度">
+        </div>
+        <div class="row">
+          <button id="p2-resource-btn" data-testid="p2-resource-btn" type="button" data-icon="building">添加酒店/景点示例</button>
+          <select id="p2-resource-filter" data-testid="p2-resource-filter-select" aria-label="按类别筛选">
+            <option value="">全部类别</option>
+            <option value="hotel">酒店</option>
+            <option value="scenic">景点</option>
+          </select>
+        </div>
+        <details class="ux-adv">
+          <summary>数据口径说明</summary>
+          <p class="note">路线用陆家嘴真实道路走向的少量演示路段，不是导航数据；轨迹含一段信号中断，断开处不补造位置。计算口径与错误原因都会在下方日志明示。</p>
+        </details>
+        <details class="ux-log">
+          <summary data-icon="list">计算日志</summary>
+          <div id="p2-log" data-testid="p2-log" class="ux-log-body">填访问密钥后点上方按钮，结果记录在这里。</div>
+        </details>
+      </details>
+      <details class="ux-log">
+        <summary data-icon="list">操作记录</summary>
+        <div id="log" class="ux-log-body" style="max-height:220px"></div>
+      </details>
+    </section>
   </aside>
 </main>
-<footer>底图数据 © OpenStreetMap contributors（ODbL）· 示例坐标为陆家嘴地标近似位置 · 断网可开（全部资源同源）</footer>
+<footer>底图数据 © OpenStreetMap contributors（ODbL）· 示例坐标为陆家嘴地标近似位置 · 全部资源本站供给，断网可开</footer>
 <script type="module" src="./dist/main.js"></script>
 </body>
 </html>

@@ -23,6 +23,8 @@ export interface ToolManifest {
   /** 依赖声明：第三方包名@版本或 "atlasforge:builtin"。 */
   dependencies: string[];
   description?: string;
+  /** 清单图标名（共享 UX 图标集，见 ux.ts）。 */
+  icon?: string;
   /** 实现来源：third-party=第三方插件适配；builtin=自研等价实现。 */
   origin: "third-party" | "builtin";
   license?: string;

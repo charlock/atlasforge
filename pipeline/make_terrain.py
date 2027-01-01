@@ -168,10 +168,23 @@ class TerrariumDem:
         dist = max(dx, dy)
         if dist >= feather_deg:
             return 0.0
-        edge = self.sample_inside(max(min_lng, min(max_lng, lng)),
-                                  max(min_lat, min(max_lat, lat)))
-        if edge is None:
+        # Edge height blurred over a window that grows with distance
+        # outside, so edge-clamped streaks fade instead of radiating
+        # as ridges across the apron (skirt seam softening).
+        cx = max(min_lng, min(max_lng, lng))
+        cy = max(min_lat, min(max_lat, lat))
+        radius = dist * 0.6
+        samples = []
+        for ox in (-radius, 0.0, radius):
+            for oy in (-radius, 0.0, radius):
+                value = self.sample_inside(
+                    max(min_lng, min(max_lng, cx + ox)),
+                    max(min_lat, min(max_lat, cy + oy)))
+                if value is not None:
+                    samples.append(value)
+        if not samples:
             return 0.0
+        edge = sum(samples) / len(samples)
         t = 1.0 - dist / feather_deg
         smooth = t * t * (3.0 - 2.0 * t)
         return edge * smooth
@@ -678,7 +691,8 @@ def main(argv=None) -> int:
     ap.add_argument("--max-level", type=int, default=14)
     ap.add_argument("--grid", type=int, default=65,
                     help="vertices per tile side (65 -> ~16.5 m at level 14)")
-    ap.add_argument("--feather-deg", type=float, default=0.006)
+    ap.add_argument("--feather-deg", type=float, default=0.018,
+                    help="apron width in degrees (~1.9 km; wider = gentler skirt)")
     ap.add_argument("--force", action="store_true",
                     help="replace an existing output directory")
     ap.add_argument("--verify-only", action="store_true",

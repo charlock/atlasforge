@@ -12,6 +12,7 @@
  * - 全选/全部停用快捷按钮；逐个启用失败隔离，其余继续。
  */
 import type { ToolRegistry, ToolState, ToolStatus } from "./registry.js";
+import { uxIcon } from "../ux.js";
 
 export interface ToolChecklistHost {
   tools: ToolRegistry;
@@ -73,24 +74,26 @@ export function parsePersistedToolIds(
 }
 
 export const TOOL_CHECKLIST_CSS = `
-.atlas-tool-checklist{display:flex;flex-direction:column;gap:2px}
-.atlas-tool-checklist .atc-actions{display:flex;gap:8px;align-items:center;margin:0 0 6px}
-.atlas-tool-checklist .atc-actions button{min-height:40px;padding:6px 14px;border:1px solid #d1d5db;border-radius:6px;background:#fff;cursor:pointer;font-size:13px}
-.atlas-tool-checklist .atc-actions button:hover{background:#f3f4f6}
-.atlas-tool-checklist .atc-count{font-size:12px;color:#6b7280;margin-left:auto;white-space:nowrap}
-.atlas-tool-checklist .atc-row{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border:1px solid #e5e7eb;border-radius:6px;cursor:pointer;min-height:40px}
-.atlas-tool-checklist .atc-row:hover{background:#f9fafb}
-.atlas-tool-checklist .atc-row.atc-on{border-color:#2563eb;background:#eff6ff}
-.atlas-tool-checklist .atc-row input[type=checkbox]{width:18px;height:18px;flex:none;margin:2px 0 0;cursor:pointer;accent-color:#2563eb}
+.atlas-tool-checklist{display:flex;flex-direction:column;gap:6px}
+.atlas-tool-checklist .atc-actions{display:flex;gap:8px;align-items:center;margin:0 0 2px}
+.atlas-tool-checklist .atc-actions button{min-height:40px;padding:6px 14px;border:1px solid var(--ux-border,#d8dee6);border-radius:var(--ux-radius,8px);background:var(--ux-surface,#fff);cursor:pointer;font-size:13px;color:var(--ux-ink,#1f2937)}
+.atlas-tool-checklist .atc-actions button:hover{background:var(--ux-surface-hover,#f1f5f9)}
+.atlas-tool-checklist .atc-count{font-size:12px;color:var(--ux-muted,#6b7280);margin-left:auto;white-space:nowrap}
+.atlas-tool-checklist .atc-row{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1px solid var(--ux-border-soft,#e6eaf0);border-radius:var(--ux-radius,8px);cursor:pointer;min-height:44px;background:var(--ux-surface,#fff)}
+.atlas-tool-checklist .atc-row:hover{background:var(--ux-surface-muted,#f7f9fb)}
+.atlas-tool-checklist .atc-row.atc-on{border-color:var(--ux-accent,#2563eb);background:var(--ux-accent-soft,#eff6ff)}
+.atlas-tool-checklist .atc-row input[type=checkbox]{width:18px;height:18px;flex:none;margin:2px 0 0;cursor:pointer;accent-color:var(--ux-accent,#2563eb)}
+.atlas-tool-checklist .atc-icon{flex:none;color:var(--ux-muted,#6b7280);margin-top:1px}
+.atlas-tool-checklist .atc-row.atc-on .atc-icon{color:var(--ux-accent,#2563eb)}
 .atlas-tool-checklist .atc-main{flex:1;min-width:0}
-.atlas-tool-checklist .atc-name{font-size:13px;font-weight:600;color:#1f2937;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.atlas-tool-checklist .atc-desc{font-size:12px;color:#6b7280;line-height:1.45;margin-top:1px}
-.atlas-tool-checklist .atc-error{font-size:12px;color:#b91c1c;line-height:1.45;margin-top:2px;word-break:break-all}
-.atlas-tool-checklist .atc-badge{font-size:11px;padding:0 7px;border-radius:8px;background:#f3f4f6;color:#6b7280;flex:none;line-height:1.7}
-.atlas-tool-checklist .atc-badge.atc-badge-enabled{background:#dcfce7;color:#166534}
-.atlas-tool-checklist .atc-badge.atc-badge-loading{background:#fef3c7;color:#92400e}
-.atlas-tool-checklist .atc-badge.atc-badge-error{background:#fee2e2;color:#991b1b}
-.atlas-tool-checklist button:focus-visible,.atlas-tool-checklist input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.atlas-tool-checklist .atc-name{font-size:13px;font-weight:600;color:var(--ux-ink,#1f2937);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.atlas-tool-checklist .atc-desc{display:block;font-size:12px;color:var(--ux-muted,#6b7280);line-height:1.45;margin-top:1px}
+.atlas-tool-checklist .atc-error{display:block;font-size:12px;color:var(--ux-danger,#b91c1c);line-height:1.45;margin-top:2px;word-break:break-all}
+.atlas-tool-checklist .atc-badge{font-size:11px;padding:0 7px;border-radius:999px;background:#f3f4f6;color:var(--ux-muted,#6b7280);flex:none;line-height:1.7}
+.atlas-tool-checklist .atc-badge.atc-badge-enabled{background:var(--ux-ok-soft,#dcfce7);color:var(--ux-ok,#166534)}
+.atlas-tool-checklist .atc-badge.atc-badge-loading{background:var(--ux-warn-soft,#fef3c7);color:var(--ux-warn,#92400e)}
+.atlas-tool-checklist .atc-badge.atc-badge-error{background:var(--ux-err-soft,#fee2e2);color:var(--ux-err,#991b1b)}
+.atlas-tool-checklist button:focus-visible,.atlas-tool-checklist input:focus-visible{outline:2px solid var(--ux-accent,#2563eb);outline-offset:2px}
 `;
 
 function escapeHtml(s: string): string {
@@ -118,12 +121,13 @@ export function mountToolChecklist(
       <button type="button" data-testid="tools-uncheck-all-btn">全部停用</button>
       <span class="atc-count" data-testid="tools-checked-count"></span>
     </div>` + statuses.map((s) => `
-    <label class="atc-row" data-tool-row="${escapeHtml(s.manifest.id)}">
+    <label class="atc-row" data-tool-row="${escapeHtml(s.manifest.id)}"
+           title="${escapeHtml(`实现：${s.manifest.dependencies.join("、") || "自研"}${s.manifest.license ? ` · 许可证 ${s.manifest.license}` : ""}`)}">
       <input type="checkbox" data-testid="tool-${escapeHtml(s.manifest.id)}-checkbox"
              data-tool-checkbox="${escapeHtml(s.manifest.id)}"
              aria-label="启用${escapeHtml(s.manifest.name)}">
       <span class="atc-main">
-        <span class="atc-name">${escapeHtml(s.manifest.name)}
+        <span class="atc-name"><span class="atc-icon">${uxIcon(s.manifest.icon ?? "puzzle", 20)}</span>${escapeHtml(s.manifest.name)}
           <span class="atc-badge" data-tool-badge="${escapeHtml(s.manifest.id)}"></span>
         </span>
         <span class="atc-desc">${escapeHtml(s.manifest.description ?? "")}</span>
@@ -187,11 +191,11 @@ export function mountToolChecklist(
   const setTool = async (id: string, on: boolean): Promise<void> => {
     if (on) {
       const status = await host.tools.enable(id, optionsFor(id));
-      log(`工具 ${status.manifest.name} -> ${status.state}` +
+      log(`工具「${status.manifest.name}」${status.state === "enabled" ? "已启用" : status.state === "error" ? "启用失败" : status.state}` +
         (status.error ? `（${status.error}）` : ""));
     } else {
       const status = host.tools.disable(id);
-      if (status) log(`工具 ${status.manifest.name} -> ${status.state}（已清理）`);
+      if (status) log(`工具「${status.manifest.name}」已停用`);
     }
     syncAll();
     persist();

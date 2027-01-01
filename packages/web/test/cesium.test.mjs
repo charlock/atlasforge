@@ -149,13 +149,13 @@ test("真地形状态文案：范围外椭球明示，降级原因不吞", () =>
   });
   assert.equal(state.kind, "quantized-mesh");
   assert.equal(state.url, "/terrain/huangshan/");
-  assert.match(state.note, /真地形已加载/);
-  assert.match(state.note, /范围外羽化过渡至椭球/);
+  assert.match(state.note, /真实地形已加载/);
+  assert.match(state.note, /范围外平滑过渡到平地/);
   assert.equal(quantizedMeshTerrainState({}).kind, "ellipsoid");
   const degraded = ellipsoidTerrainState("layer.json 404");
   assert.equal(degraded.kind, "ellipsoid");
-  assert.match(degraded.note, /降级椭球地形：layer\.json 404/);
-  assert.match(degraded.note, /不冒充真地形/);
+  assert.match(degraded.note, /真实地形没能加载.*layer\.json 404/);
+  assert.match(degraded.note, /地面暂时是平的/);
 });
 
 test("地形范围判断：黄山内 true、陆家嘴 false、椭球恒 false", () => {

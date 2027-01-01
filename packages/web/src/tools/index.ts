@@ -14,109 +14,109 @@ export * from "./checklist.js";
 export const BUILTIN_TOOLS: ToolPluginDefinition[] = [
   {
     manifest: {
-      id: "compare", name: "双图对比", version: "1.0.0",
+      id: "compare", name: "双图对比", icon: "columns", version: "1.0.0",
       dependencies: ["@maplibre/maplibre-gl-compare@0.5.0"],
       origin: "third-party", license: "ISC",
-      description: "双地图左右滑动对比（快照/底图/影像）",
+      description: "左右滑动，对比两张地图的样子",
     },
     load: async () => (await import("./adapters/compare.js")).default,
   },
   {
     manifest: {
-      id: "measures", name: "测量", version: "1.0.0",
+      id: "measures", name: "测量", icon: "ruler", version: "1.0.0",
       dependencies: ["maplibre-gl-measures@0.0.21"],
       origin: "third-party", license: "MIT",
-      description: "距离/面积测量，标注字体已切同源 glyphs",
+      description: "在地图上量距离和面积",
     },
     load: async () => (await import("./adapters/measures.js")).default,
   },
   {
     manifest: {
-      id: "export", name: "地图导出", version: "1.0.0",
+      id: "export", name: "地图导出", icon: "download", version: "1.0.0",
       dependencies: ["@watergis/maplibre-gl-export@6.1.0"],
       origin: "third-party", license: "MIT",
-      description: "导出 PDF/PNG/JPEG/SVG（重依赖懒加载）",
+      description: "把当前地图保存成图片或 PDF",
     },
     load: async () => (await import("./adapters/export.js")).default,
   },
   {
     manifest: {
-      id: "layers-control", name: "图层控制", version: "1.0.0",
+      id: "layers-control", name: "图层控制", icon: "layers", version: "1.0.0",
       dependencies: ["atlasforge:builtin"],
       origin: "builtin", license: "MIT（自研）",
-      description: "图层显隐/透明度（第三方 peer 仅 v5，自研等价）",
+      description: "显示或隐藏地图上的各个图层",
     },
     load: async () => (await import("./adapters/layers-control.js")).default,
   },
   {
     manifest: {
-      id: "legend", name: "图例", version: "1.0.0",
+      id: "legend", name: "图例", icon: "list", version: "1.0.0",
       dependencies: ["@watergis/maplibre-gl-legend@4.2.1"],
       origin: "third-party", license: "MIT",
-      description: "按 style 自动生成图例（分组/显隐）",
+      description: "看地图上颜色和符号代表什么",
     },
     load: async () => (await import("./adapters/legend.js")).default,
   },
   {
     manifest: {
-      id: "minimap", name: "鹰眼", version: "1.0.0",
+      id: "minimap", name: "鹰眼", icon: "compass", version: "1.0.0",
       dependencies: ["atlasforge:builtin"],
       origin: "builtin", license: "MIT（自研）",
-      description: "鹰眼小地图+视口框（第三方境外瓦片/旧渲染器，自研等价）",
+      description: "右下角小地图，随时知道自己在哪",
     },
     load: async () => (await import("./adapters/minimap.js")).default,
   },
   {
     manifest: {
-      id: "temporal", name: "时间轴", version: "1.0.0",
+      id: "temporal", name: "时间轴", icon: "clock", version: "1.0.0",
       dependencies: ["maplibre-gl-temporal-control@1.2.0"],
       origin: "third-party", license: "MIT",
-      description: "时序帧播放控制（轨迹/快照/时序图层）",
+      description: "按时间顺序播放地图变化",
     },
     load: async () => (await import("./adapters/temporal.js")).default,
   },
   {
     manifest: {
-      id: "draw", name: "绘制编辑", version: "1.0.0",
+      id: "draw", name: "绘制编辑", icon: "pen", version: "1.0.0",
       dependencies: ["terra-draw@1.42.1", "terra-draw-maplibre-gl-adapter@1.5.0"],
       origin: "third-party", license: "MIT",
-      description: "点线面绘制/顶点编辑/吸附/撤销重做（Terra Draw）",
+      description: "在地图上画点、线和区域",
     },
     load: async () => (await import("./adapters/draw.js")).default,
   },
   {
     manifest: {
-      id: "footprint", name: "真实尺寸摆放", version: "1.0.0",
+      id: "footprint", name: "真实尺寸摆放", icon: "building", version: "1.0.0",
       dependencies: ["maplibre-gl-footprint@1.0.0 (git tag)"],
       origin: "third-party", license: "MIT",
-      description: "真实米制矩形摆放/拖动/旋转（舞台/货车/帐篷）",
+      description: "按真实尺寸摆放舞台、货车等矩形",
     },
     load: async () => (await import("./adapters/footprint.js")).default,
   },
   {
     manifest: {
-      id: "elevation", name: "高程查询", version: "1.0.0",
+      id: "elevation", name: "高程查询", icon: "mountain", version: "1.0.0",
       dependencies: ["atlasforge:builtin"],
       origin: "builtin", license: "MIT（自研）",
-      description: "点击查同源 DEM 高程，无数据明示（第三方编码不匹配）",
+      description: "点击黄山任意位置查海拔高度",
     },
     load: async () => (await import("./adapters/elevation.js")).default,
   },
   {
     manifest: {
-      id: "route-snapper", name: "沿路吸附", version: "1.0.0",
+      id: "route-snapper", name: "沿路吸附", icon: "route", version: "1.0.0",
       dependencies: ["atlasforge:builtin"],
       origin: "builtin", license: "MIT（自研）",
-      description: "途经点吸附自有路网并沿路求径（第三方 WASM 图文件剔除）",
+      description: "点几个途经点，自动贴合道路连成路线",
     },
     load: async () => (await import("./adapters/route-snapper.js")).default,
   },
   {
     manifest: {
-      id: "style-switcher", name: "样式切换", version: "1.0.0",
+      id: "style-switcher", name: "样式切换", icon: "sliders", version: "1.0.0",
       dependencies: ["map-gl-style-switcher@0.11.0"],
       origin: "third-party", license: "MIT",
-      description: "同源底图样式切换（包内境外预设不用）",
+      description: "切换浅色 / 深色底图",
     },
     load: async () => (await import("./adapters/style-switcher.js")).default,
   },

@@ -5,9 +5,10 @@
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
-  AtlasMap, ATLAS_MAP_CSS, TOOL_CHECKLIST_CSS, loadRasterLayer,
+  AtlasMap, ATLAS_MAP_CSS, ATLAS_UX_CSS, TOOL_CHECKLIST_CSS,
+  demoNextStep, hydrateUxIcons, loadRasterLayer,
   loadTerrainLayer, mountToolChecklist,
-  removeRasterLayer, type RasterMapLike,
+  removeRasterLayer, uxIcon, type RasterMapLike,
 } from "@atlasforge/web";
 import {
   AtlasApiError, AtlasClient, samplePropertiesForFields,
@@ -19,7 +20,8 @@ import {
 declare const __ATLAS_WORKER_FILE__: string;
 
 const styleEl = document.createElement("style");
-styleEl.textContent = ATLAS_MAP_CSS + TOOL_CHECKLIST_CSS;
+styleEl.textContent = ATLAS_UX_CSS + ATLAS_MAP_CSS + TOOL_CHECKLIST_CSS;
+hydrateUxIcons();
 document.head.appendChild(styleEl);
 
 const banner = document.getElementById("banner")!;
@@ -109,24 +111,22 @@ async function probeBasemap(url: string): Promise<Record<string, unknown> | null
 }
 
 async function main(): Promise<void> {
-  log(`探测同源底图样式：${basemapStyleUrl}`);
+  log("正在加载底图…");
   const basemapStyle = await probeBasemap(basemapStyleUrl);
   const basemapOk = basemapStyle !== null;
   if (!basemapOk) {
-    showBanner(
-      `底图样式 ${basemapStyleUrl} 不可用（流水线未供给或服务未启动），` +
-      "已降级为空底图：对象层、点选、框选、事件仍可演示。");
-    log("底图缺失，明示降级为空底图（对象层继续）");
+    showBanner("底图暂时加载不出来，已用空白底图继续：标注、点选和框选仍可试用。");
+    log("底图不可用，改用空白底图继续");
   } else {
-    log("底图样式可用，加载同源底图");
+    log("底图可用，正在加载");
     // 样例包未含 glyph 字体时 style 无 glyphs 字段：标注文字降级明示，
     // 不指向不存在的字体文件（几何图层与对象层不受影响）。
     if (!("glyphs" in basemapStyle)) {
-      showBanner("标注文字降级：样例底图包未含 glyph 字体，道路名/地名/POI 文字不显示；几何底图与对象层正常。");
-      log("glyphs 缺失（样例包已知降级）：标注文字不显示，几何图层不受影响");
+      showBanner("地图上的道路名、地名文字暂时不显示，其余功能正常。");
+      log("标注文字字体缺失：地名不显示，地图本身正常");
     } else {
       // 第 3 期 glyph 生产字体已供给：不显示降级横幅，标注文字正常渲染
-      log(`glyphs 已供给（${String(basemapStyle.glyphs)}）：标注文字正常渲染`);
+      log("标注文字正常显示");
     }
   }
 
@@ -157,63 +157,64 @@ async function main(): Promise<void> {
       terrainBounds: [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
       terrainCredit: "Terrain: AWS Terrain Tiles / SRTM",
       // hillshade 同源叠加增强起伏明暗（与顶点法线光照双保险）：
-      // 限定 DEM bbox + z10–13，范围外不请求、保持透明；alpha 0.65
-      // 让纯色地表与阴影灰度混合。无影像底图口径不变（非卫星影像）。
+      // 限定 DEM bbox + z10–13，范围外不请求、保持透明；alpha 0.45
+      // 让阴影与地表底色柔和混合、弱化范围边缘接缝。无影像底图口径不变。
       imageryUrlTemplate:
         "/textures/huangshan-dem-hillshade/{z}/{x}/{y}.png?v=20270102",
       imageryRectangle:
         [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
       imageryMinimumLevel: 10,
       imageryMaximumLevel: 13,
-      imageryAlpha: 0.65,
+      imageryAlpha: 0.45,
       imageryCredit: "Hillshade: AWS Terrain Tiles / SRTM",
       // 固定西北光（与 hillshade 方位 315°/高度 45° 一致）：避免
       // SunLight 按真实时钟夜间把真地形打黑、起伏不可见。
       fixedLight: { center: [118.169, 30.107], azimuthDeg: 315, altitudeDeg: 45 },
     },
-    onViewModeChange: (mode) => log(`视图切换：${mode}`),
+    onViewModeChange: (mode) => log(mode === "3d" ? "已切换到三维视图" : "已切换回平面视图"),
     onError: (error) => {
-      log(`map:error kind=${error.kind} degraded=${error.degraded} ${error.message}`);
-      if (error.degraded) showBanner(`降级运行：${error.message}`);
+      log(`地图提示：${error.message}`);
+      if (error.degraded) showBanner(`部分功能降级运行：${error.message}`);
     },
   });
 
-  // 中间件审计（设计第 13 章）：记录全部事件，不拦截不改写
+  // 操作记录：记下地图事件供排查，不拦截不改写
   atlas.use(({ type, payload }) => {
-    log(`中间件审计 ${type} ${summarize(type, payload)}`);
+    log(`操作 ${type} ${summarize(type, payload)}`);
   });
 
   atlas.on("map:load", ({ degraded }) =>
-    log(`map:load degraded=${degraded}`));
+    log(degraded ? "地图加载完成（有降级，见横幅说明）" : "地图加载完成"));
   atlas.on("scene:load", ({ skippedObjectIds }) =>
-    log(`scene:load 跳过未知类型对象：${skippedObjectIds.join(",") || "无"}`));
+    log(skippedObjectIds.length
+      ? `有 ${skippedObjectIds.length} 个不认识的对象被跳过` : "示例场景加载完成"));
   atlas.on("feature:click", ({ lngLat, features }) => {
-    log(`feature:click @ [${lngLat[0].toFixed(5)}, ${lngLat[1].toFixed(5)}] 命中 ${features.length} 个`);
+    log(`点选：命中 ${features.length} 个对象`);
     showResults("点选", features);
   });
   atlas.on("boxselect", ({ bbox, features, mode }) => {
-    log(`boxselect mode=${mode} bbox=[${bbox.map((n) => n.toFixed(5)).join(", ")}] 命中 ${features.length} 个`);
+    log(`框选（${mode === "append" ? "追加" : mode === "invert" ? "反选" : "替换"}）：命中 ${features.length} 个对象`);
     showResults("框选", features);
   });
   atlas.on("selection:change", ({ selectedIds }) =>
-    log(`selection:change [${selectedIds.join(", ")}]`));
+    log(`当前选中 ${selectedIds.length} 个对象`));
   atlas.on("layer:load", (p) =>
-    log(`layer:load ${p.layerId} source=${p.source} features=${p.featureCount}` +
-      `${p.snapshotVersion !== undefined ? ` snapshot=v${p.snapshotVersion}` : ""}` +
-      `${p.truncated ? "（已截断）" : ""}`));
+    log(`图层已加载：${p.featureCount} 个要素` +
+      `${p.snapshotVersion !== undefined ? `（历史版本 v${p.snapshotVersion}）` : ""}` +
+      `${p.truncated ? "（数量太多，只显示一部分）" : ""}`));
   atlas.on("snapshot:change", (p) =>
-    log(`snapshot:change ${p.snapshotId} v${p.version}`));
+    log(`已切换到历史版本 v${p.version}`));
   atlas.on("aggregate:load", (p) =>
-    log(`aggregate:load ${p.method} total=${p.totalFeatures} clusters=${p.clusterCount}`));
+    log(`密集程度统计完成：共 ${p.totalFeatures} 个要素，${p.clusterCount} 处密集区`));
 
   const added = atlas.addScene(demoScene);
-  log(`Scene 对象已加入：${added.addedIds.join(", ")}`);
+  log(`示例标注已加入地图（${added.addedIds.length} 个）`);
   for (const skipped of added.skipped) {
-    log(`明示跳过 ${skipped.id}：${skipped.reason}`);
+    log(`有个示例对象没能加入（${skipped.id}）：${skipped.reason}`);
   }
 
   const state = await atlas.ready();
-  log(`地图就绪：basemap=${state.basemap} worker=${state.worker}`);
+  log(state.basemap === "ok" ? "地图已就绪" : "地图已就绪（空白底图）");
 
   // 交互工具插件（独立插拔）：逐个开关、全部停用、故障隔离演示
   const toolsLogEl = document.getElementById("tools-log")!;
@@ -286,10 +287,48 @@ async function main(): Promise<void> {
       onLog: toolsLog,
     });
   atlas.on("tool:event", ({ id, event, payload }) => {
-    toolsLog(`tool:event ${id}:${event} ${JSON.stringify(payload)?.slice(0, 160) ?? ""}`);
+    toolsLog(`工具「${id}」事件：${event}`);
   });
   // 刷新恢复上次勾选（逐个激活，失败行内明示）
   void checklist.restore();
+
+  // 下一步引导条：随工具勾选与二维/三维状态实时变化
+  const nextbar = document.getElementById("nextbar")!;
+  const updateNextBar = (): void => {
+    const step = demoNextStep({
+      enabledTools: checklist.checkedIds().length,
+      viewMode: atlas.getViewMode(),
+    });
+    nextbar.innerHTML =
+      `<span class="ux-next-step">${uxIcon("arrow-right", 20)}下一步</span>` +
+      `<span class="ux-next-text" data-testid="nextbar-text">${step.text}</span>` +
+      `<span class="ux-next-actions">` +
+      `<button type="button" class="ux-next-primary" data-testid="nextbar-action" ` +
+      `data-next-action="${step.id}">${uxIcon(step.icon)}${step.actionLabel}</button>` +
+      (step.id !== "3d"
+        ? `<button type="button" data-testid="nextbar-3d" data-next-action="3d">${uxIcon("cube")}切到三维</button>`
+        : `<button type="button" data-testid="nextbar-2d" data-next-action="2d">${uxIcon("map")}切回平面</button>`) +
+      `<button type="button" data-testid="nextbar-editor" data-next-action="editor">${uxIcon("pen")}去编辑器自己画</button>` +
+      `</span>`;
+    nextbar.querySelectorAll<HTMLButtonElement>("[data-next-action]")
+      .forEach((btn) => btn.addEventListener("click", () => {
+        const action = btn.dataset.nextAction;
+        if (action === "tools") {
+          document.getElementById("tools-section")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          document.querySelector<HTMLInputElement>(
+            "[data-tool-checkbox]")?.focus();
+        } else if (action === "3d" || action === "2d") {
+          document.getElementById("btn-view-3d")?.click();
+        } else if (action === "terrain") {
+          document.getElementById("btn-fly-terrain-3d")?.click();
+        } else if (action === "editor") {
+          window.location.href = "/editor/";
+        }
+      }));
+  };
+  atlas.on("tool:state", () => updateNextBar());
+  updateNextBar();
   document.getElementById("btn-tool-fail")!.addEventListener("click", () => {
     void (async () => {
       if (!atlas.tools.get("fail-demo")) {
@@ -298,11 +337,11 @@ async function main(): Promise<void> {
             id: "fail-demo", name: "故障模拟", version: "0.0.0",
             dependencies: [], origin: "builtin",
           },
-          load: async () => { throw new Error("模拟 chunk 加载失败"); },
+          load: async () => { throw new Error("模拟加载失败"); },
         });
       }
       const status = await atlas.tools.enable("fail-demo");
-      toolsLog(`故障模拟 -> ${status.state}（${status.error ?? ""}），其余工具与地图不受影响`);
+      toolsLog(`故障模拟：这个工具没能打开（${status.error ?? ""}），其余工具与地图不受影响`);
     })();
   });
 
@@ -321,15 +360,17 @@ async function main(): Promise<void> {
       try {
         const started = performance.now();
         await atlas.setViewMode(target);
-        btnView3d.textContent = target === "3d" ? "切换回 2D" : "切换到 3D";
+        btnView3d.innerHTML = uxIcon("cube") + (target === "3d" ? "切换回平面" : "切换到三维");
         btnView3d.classList.toggle("active", target === "3d");
-        p3Log(`已切换到 ${target}（${Math.round(performance.now() - started)}ms，` +
-          "相机中心/朝向/俯仰近似同步，Scene 对象双引擎共用）");
+        p3Log(target === "3d"
+          ? "已切换到三维，标注和路线都在"
+          : "已切换回平面地图");
         if (target === "3d") p3Log(atlas.getTerrainState().note);
       } catch (error) {
         p3Log(`三维切换失败（保持 2D）：${error instanceof Error ? error.message : String(error)}`);
       } finally {
         btnView3d.disabled = false;
+        updateNextBar();
       }
     })();
   });
@@ -337,16 +378,16 @@ async function main(): Promise<void> {
     void (async () => {
       try {
         if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
-        btnView3d.textContent = "切换回 2D";
+        btnView3d.innerHTML = uxIcon("cube") + "切换回平面";
         btnView3d.classList.add("active");
         const url = new URL(
           "./3d/3dtiles/lujiazui-sample/tileset.json",
           window.location.href).href;
         const info = await atlas.load3DTiles(url);
-        p3Log(`3D Tiles 样例已加载：${url} 包围球半径 ` +
-          `${info.boundingSphereRadiusMeters?.toFixed(0) ?? "?"}m（陆家嘴地标体块，示意几何）`);
+        p3Log("立体楼宇样例已加载（陆家嘴地标示意模型）");
+        updateNextBar();
       } catch (error) {
-        p3Log(`3D Tiles 加载失败：${error instanceof Error ? error.message : String(error)}`);
+        p3Log(`立体楼宇加载失败：${error instanceof Error ? error.message : String(error)}`);
       }
     })();
   });
@@ -354,10 +395,11 @@ async function main(): Promise<void> {
     void (async () => {
       try {
         if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
-        btnView3d.textContent = "切换回 2D";
+        btnView3d.innerHTML = uxIcon("cube") + "切换回平面";
         btnView3d.classList.add("active");
         atlas.getCesiumView()?.flyToCenter([121.5005, 31.2365], 2600, -42);
-        p3Log("三维相机飞到陆家嘴（range 2600m，俯仰 -42°；陆家嘴在黄山 DEM 范围外，为椭球高程）");
+        p3Log("三维视角已飞到陆家嘴");
+        updateNextBar();
       } catch (error) {
         p3Log(`三维飞行失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -367,7 +409,7 @@ async function main(): Promise<void> {
     void (async () => {
       try {
         if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
-        btnView3d.textContent = "切换回 2D";
+        btnView3d.innerHTML = uxIcon("cube") + "切换回平面";
         btnView3d.classList.add("active");
         const state = await atlas.setCesiumTerrain({
           terrainUrl: "/terrain/huangshan/",
@@ -379,10 +421,11 @@ async function main(): Promise<void> {
         // 画面、无剪影）；range 10000m 覆盖 DEM bbox 约 8.7km 宽。
         atlas.getCesiumView()?.flyToCenter([118.169, 30.107], 10000, -25);
         p3Log(state.terrain === "quantized-mesh"
-          ? "三维相机飞到黄山（range 10000m，俯仰 -25°），应见真实起伏明暗与山体剪影（顶点法线光照 + hillshade 叠加；DEM 高程约 285–1817m，SRTM 约 30m 分辨率）"
-          : "地形已降级椭球，飞到黄山位置但无真实起伏（见上方降级原因）");
+          ? "已飞到黄山，山体起伏为真实高程（约 285–1817 米）"
+          : "地形没能加载，已飞到黄山位置但地面是平的（原因见上方）");
+        updateNextBar();
       } catch (error) {
-        p3Log(`真地形飞行失败：${error instanceof Error ? error.message : String(error)}`);
+        p3Log(`飞到黄山失败：${error instanceof Error ? error.message : String(error)}`);
       }
     })();
   });
@@ -401,14 +444,14 @@ async function main(): Promise<void> {
     if (atlas.isBoxSelectEnabled()) {
       atlas.disableBoxSelect();
       btnBox.classList.remove("active");
-      btnBox.textContent = "框选模式";
+      btnBox.innerHTML = uxIcon("box-select") + "框选模式";
       log("框选模式关闭");
     } else {
       atlas.enableBoxSelect({
         mode: chkInvert.checked ? "invert" : chkAppend.checked ? "append" : "replace",
       });
       btnBox.classList.add("active");
-      btnBox.textContent = "框选中（拖拽画框）";
+      btnBox.innerHTML = uxIcon("box-select") + "框选中（拖拽画框）";
       log("框选模式开启：拖拽画框");
     }
   });
@@ -430,40 +473,40 @@ async function main(): Promise<void> {
   const applyKey = () => atlas.setAccessKey(layerKeyInput.value.trim() || undefined);
   document.getElementById("btn-load-layer")!.addEventListener("click", async () => {
     const layerId = layerIdInput.value.trim();
-    if (!layerId) { log("图层演示：请填写图层 id"); return; }
+    if (!layerId) { log("请先填写图层编号"); return; }
     applyKey();
     try {
       const result = await atlas.loadLayer(layerId, { cluster: chkCluster.checked });
       loadedLayerId = layerId;
       layerVisible = true;
-      log(`图层已加载：${result.featureCount} 要素${result.truncated ? "（分页截断，明示）" : ""}`);
+      log(`图层已加载：${result.featureCount} 个要素${result.truncated ? "（数量太多，只显示一部分）" : ""}`);
     } catch (error) {
-      log(`图层加载失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+      log(`图层加载失败：${error instanceof Error ? error.message : String(error)}`);
     }
   });
   document.getElementById("btn-toggle-layer")!.addEventListener("click", () => {
-    if (!loadedLayerId) { log("图层演示：尚未加载图层"); return; }
+    if (!loadedLayerId) { log("还没有加载图层，先点「加载图层」"); return; }
     layerVisible = !layerVisible;
     atlas.setLayerVisibility(loadedLayerId, layerVisible);
-    log(`图层 ${loadedLayerId} ${layerVisible ? "显示" : "隐藏"}`);
+    log(layerVisible ? "图层已显示" : "图层已隐藏");
   });
   document.getElementById("btn-aggregate")!.addEventListener("click", async () => {
     const layerId = layerIdInput.value.trim() || loadedLayerId;
-    if (!layerId) { log("图层演示：请填写图层 id"); return; }
+    if (!layerId) { log("请先填写图层编号"); return; }
     applyKey();
     try {
       const result = await atlas.loadAggregate({
         layerId, method: "grid", cellSizeMeters: 200,
       });
-      log(`后端聚合：共 ${result.totalFeatures} 要素，${result.clusters.length} 聚类` +
-        `${result.note ? `，口径：${result.note}` : "（仅展示）"}`);
+      log(`密集程度统计：共 ${result.totalFeatures} 个要素，${result.clusters.length} 处密集区` +
+        `${result.note ? `（${result.note}）` : ""}`);
     } catch (error) {
-      log(`聚合失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+      log(`统计失败：${error instanceof Error ? error.message : String(error)}`);
     }
   });
   document.getElementById("btn-switch-snapshot")!.addEventListener("click", async () => {
     const snapshotId = snapshotIdInput.value.trim();
-    if (!snapshotId) { log("图层演示：请填写快照 id"); return; }
+    if (!snapshotId) { log("请先填写历史版本编号"); return; }
     applyKey();
     try {
       const result = loadedLayerId
@@ -471,9 +514,9 @@ async function main(): Promise<void> {
         : await atlas.loadSnapshot(snapshotId);
       loadedLayerId = result.layerId;
       layerIdInput.value = result.layerId;
-      log(`已切换快照 v${result.snapshotVersion}：${result.featureCount} 要素`);
+      log(`已查看历史版本 v${result.snapshotVersion}：${result.featureCount} 个要素`);
     } catch (error) {
-      log(`快照切换失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+      log(`查看历史版本失败：${error instanceof Error ? error.message : String(error)}`);
     }
   });
 
@@ -485,15 +528,15 @@ async function main(): Promise<void> {
     const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
     p2LogEl.textContent += `[${time}] ${message}\n`;
     p2LogEl.scrollTop = p2LogEl.scrollHeight;
-    log(`[第2期] ${message}`);
+    log(message);
   };
   const p2Error = (label: string, error: unknown): void => {
     const detail = error instanceof AtlasApiError
-      ? `API ${error.status} ${error.code}：${error.message}` +
-        (error.status === 401 ? "（无 key 或 key 无效）"
-          : error.status === 403 ? "（scope 不足）" : "")
+      ? `${error.message}` +
+        (error.status === 401 ? "（访问密钥无效或未填写）"
+          : error.status === 403 ? "（这个密钥没有此操作的权限）" : "")
       : error instanceof Error ? error.message : String(error);
-    p2log(`${label}失败（明示）：${detail}`);
+    p2log(`${label}失败：${detail}`);
   };
   const p2KeyInput = document.getElementById("p2-key") as HTMLInputElement;
   p2KeyInput.value = layerKeyInput.value;
@@ -502,7 +545,7 @@ async function main(): Promise<void> {
     layerKeyInput.value = key;
     atlas.setAccessKey(key || undefined);
     if (!key) {
-      p2log("未填 access_key：第 2 期接口默认拒绝，请先填写（需 topology:run 等 scope）");
+      p2log("还没填访问密钥：先在上方填入密钥再试");
       return false;
     }
     return true;
@@ -538,12 +581,10 @@ async function main(): Promise<void> {
     void runP2("p2-topology-btn", "拓扑演示", async () => {
       if (!applyP2Key()) return;
       const contains = await atlas.queryTopologyContains(pearl, coreZoneGeometry);
-      p2log(`contains：东方明珠在核心区（示意）内 = ${contains.result}` +
-        `（engine=${contains.engine ?? "?"}${contains.note ? `，note=${contains.note}` : ""}）`);
+      p2log(`包含判断：东方明珠${contains.result ? "在" : "不在"}核心区（示意）内`);
       const buffer = await atlas.topologyBuffer(
         { a: pearl, distanceMeters: 300 });
-      p2log(`buffer：东方明珠 300m 缓冲已绘制（engine=${buffer.engine ?? "?"}` +
-        `${buffer.note ? `，note=${buffer.note}` : ""}）`);
+      p2log("已在东方明珠周围画出 300 米范围圈");
       const landmarks: AtlasFeature[] = demoScene.objects
         .filter((o) => o.type === "marker")
         .map((o) => ({
@@ -562,8 +603,7 @@ async function main(): Promise<void> {
         `${String(f.properties?.name ?? f.id)} ` +
         `${Math.round(Number(f.properties?._distanceMeters ?? NaN))}m`,
       ).join("、");
-      p2log(`nearest（自陆家嘴环路中心）：${nearestText || "无结果"}` +
-        `（engine=${nearest.engine ?? "?"}${nearest.note ? `，note=${nearest.note}` : ""}）`);
+      p2log(`离环路中心最近的地标：${nearestText || "无结果"}`);
     }));
 
   // 路网导入（陆家嘴真实道路走向的少量 LineString，演示路网非导航数据）
@@ -606,22 +646,17 @@ async function main(): Promise<void> {
         source: "demo：陆家嘴真实道路走向少量 LineString，非导航数据",
         geojson: demoRoadNetwork,
       });
-      p2log(`路网已导入 id=${network.id}：边 ${network.edgeCount ?? "?"}、` +
-        `节点 ${network.nodeCount ?? "?"}、连通分量 ${network.componentCount ?? "?"}、` +
-        `孤立边 ${network.isolatedEdgeCount ?? "?"}（演示路网，非导航数据）`);
+      p2log(`演示路网已准备好（${network.edgeCount ?? "?"} 段路，非导航数据）`);
       const route = await atlas.planRoute({
         networkId: network.id,
         from: [121.4968, 31.2412],
         to: [121.5033, 31.2322],
       });
-      p2log(`route：距离 ${route.distanceMeters !== undefined ? `${Math.round(route.distanceMeters)}m` : "?"}` +
-        `、时长 ${route.durationSeconds !== undefined ? `${Math.round(route.durationSeconds)}s` : "?"}` +
-        `（engine=${route.engine ?? "?"}${route.note ? `，note=${route.note}` : ""}）`);
+      p2log(`路线已规划：约 ${route.distanceMeters !== undefined ? `${Math.round(route.distanceMeters)} 米` : "?"}，预计 ${route.durationSeconds !== undefined ? `${Math.round(route.durationSeconds)} 秒` : "?"}（演示估算）`);
       const iso = await atlas.isochrone({
         networkId: network.id, from: C, maxMinutes: 5,
       });
-      p2log(`isochrone：中心 5 分钟可达边 ${iso.reachableEdgeCount ?? "?"} 条` +
-        `（engine=${iso.engine ?? "?"}${iso.note ? `，note=${iso.note}` : ""}）`);
+      p2log(`5 分钟内可到达的路段：${iso.reachableEdgeCount ?? "?"} 段（近似范围）`);
     }));
 
   // 围栏 + 轨迹（轨迹穿越围栏产生进出事件，含一个 gap）
@@ -648,11 +683,9 @@ async function main(): Promise<void> {
     if (p2Subscribed) return;
     p2Subscribed = true;
     atlas.subscribeGeofenceEvents(undefined, (event) => {
-      p2log(`SSE 事件 kind=${event.kind ?? event.type ?? "?"}` +
-        ` geofence=${event.geofenceId ?? "-"} track=${event.trackId ?? "-"}` +
-        ` at=${event.at ?? "-"}${event.uncertain ? "（uncertain：gap 内无法判定）" : ""}`);
+      p2log(`围栏事件：${event.kind ?? event.type ?? "?"}${event.uncertain ? "（信号中断期间，无法确定）" : ""}`);
     });
-    p2log("已订阅 SSE 事件流 /events/stream（围栏进出/停留/不确定实时推送）");
+    p2log("已开始接收围栏进出提醒");
   };
   document.getElementById("p2-geofence-btn")!.addEventListener("click", () =>
     void runP2("p2-geofence-btn", "围栏演示", async () => {
@@ -700,25 +733,16 @@ async function main(): Promise<void> {
         source: "demo",
       }));
       const reported = await client.reportPositions({ trackId, positions });
-      p2log(`轨迹 ${trackId} 上报：accepted=${reported.accepted}、` +
-        `事件 ${reported.events.length} 条` +
-        (reported.events.length
-          ? `（${reported.events.map((e) => e.kind ?? e.type).join("、")}）` : "") +
-        `、gap ${reported.gaps.length} 段` +
-        (reported.gaps.length
-          ? `（${reported.gaps.map((g) => `${g.durationSeconds ?? g.gapSeconds ?? "?"}s`).join("、")}）` : ""));
+      p2log(`轨迹已上报：${reported.accepted} 个位置点，产生 ${reported.events.length} 条围栏事件` +
+        (reported.gaps.length ? `，有 ${reported.gaps.length} 段信号中断（断开处不补造位置）` : ""));
       const shown = await atlas.showTrack(trackId, {
         gapSeconds: 120, follow: p2Follow.checked,
       });
-      p2log(`轨迹已渲染：采样点 ${shown.pointCount}、分段 ${shown.segmentCount}` +
-        `（gap 处断开不插值）、gap ${shown.gapCount} 段。点「回放播放」按采样时刻回放`);
+p2log(`轨迹已画到地图上（${shown.pointCount} 个位置点）。点「回放轨迹」按时间重放`);
       p2Seek.value = "0";
       atlas.seekTrackFraction(0);
       const events = await client.getTrackEvents(trackId);
-      p2log(`轨迹事件列表 ${events.length} 条：` +
-        (events.map((e) =>
-          `${e.kind ?? e.type}@${e.at ?? "?"}${e.uncertain ? "(uncertain)" : ""}`,
-        ).join("、") || "无"));
+p2log(`这条轨迹共产生 ${events.length} 条围栏事件`);
     }));
 
   document.getElementById("p2-play-btn")!.addEventListener("click", () => {
@@ -726,7 +750,7 @@ async function main(): Promise<void> {
       atlas.playTrack({
         speed: Number(p2Speed.value) || 60, follow: p2Follow.checked,
       });
-      p2log(`回放播放 ${p2Speed.value}×（按采样时刻推进，gap 内标记停留不插值）`);
+      p2log(`正在以 ${p2Speed.value} 倍速回放轨迹`);
     } catch (error) {
       p2Error("回放播放", error);
     }
@@ -734,13 +758,13 @@ async function main(): Promise<void> {
   document.getElementById("p2-pause-btn")!.addEventListener("click", () => {
     atlas.pauseTrack();
     const state = atlas.getTrackPlaybackState();
-    p2log(`回放暂停于 ${state.at ?? "-"}（进度 ${Math.round(state.fraction * 100)}%）`);
+    p2log(`回放已暂停（进度 ${Math.round(state.fraction * 100)}%）`);
   });
   p2Seek.addEventListener("input", () => {
     try {
       atlas.seekTrackFraction(Number(p2Seek.value) / 1000);
     } catch (error) {
-      p2Error("回放 seek", error);
+      p2Error("调整回放进度", error);
     }
   });
   p2Speed.addEventListener("change", () => {
@@ -752,16 +776,16 @@ async function main(): Promise<void> {
   atlas.on("track:playback", (p) => {
     p2Seek.value = String(Math.round(
       atlas.getTrackPlaybackState().fraction * 1000));
-    if (p.inGap) p2log(`回放进入 gap（${p.at}）：标记停留在上一真实采样，不插值`);
+    if (p.inGap) p2log("回放到信号中断段：标记停在最后一个真实位置");
   });
   atlas.on("geofence:enter", (p) =>
-    p2log(`围栏进入：${p.geofenceId} track=${p.trackId} at=${p.at}`));
+    p2log("轨迹进入了电子围栏"));
   atlas.on("geofence:exit", (p) =>
-    p2log(`围栏离开：${p.geofenceId} track=${p.trackId} at=${p.at}`));
+    p2log("轨迹离开了电子围栏"));
   atlas.on("geofence:dwell", (p) =>
-    p2log(`围栏停留：${p.geofenceId} track=${p.trackId} dwell=${p.dwellSeconds ?? "?"}s`));
+    p2log(`轨迹在围栏内停留了 ${p.dwellSeconds ?? "?"} 秒`));
   atlas.on("geofence:uncertain", (p) =>
-    p2log(`围栏不确定（gap 内无法判定）：track=${p.trackId} at=${p.at}`));
+    p2log("信号中断期间无法确定是否进出围栏"));
 
   // 富资源：模板注册酒店/景点 + 建资源 + 分类筛选
   document.getElementById("p2-resource-btn")!.addEventListener("click", () =>
@@ -769,18 +793,18 @@ async function main(): Promise<void> {
       if (!applyP2Key()) return;
       const client = atlas.getClient();
       const templates = await client.listResourceCategoryTemplates();
-      p2log(`类别模板 ${templates.length} 个：${templates.map((t) => `${t.id}(${t.name})`).join("、") || "无"}`);
+      p2log(`可用类别模板 ${templates.length} 个`);
       const existing = new Set(
         (await client.listResourceCategories()).map((c) => c.id));
       const wanted = ["hotel", "scenic"];
       for (const categoryId of wanted) {
         if (existing.has(categoryId)) {
-          p2log(`类别 ${categoryId} 已注册，复用现有类别`);
+          p2log("该类别已存在，直接使用");
           continue;
         }
         const template = templates.find((t) => t.id === categoryId);
         if (!template) {
-          p2log(`模板 ${categoryId} 不存在（明示跳过注册）`);
+          p2log("有个类别模板不存在，已跳过");
           continue;
         }
         try {
@@ -789,10 +813,10 @@ async function main(): Promise<void> {
             fields: template.fields ?? [], icon: template.icon,
             detailCard: template.detailCard, filters: template.filters,
           });
-          p2log(`类别已注册：${category.id}（${category.name}，字段 ${(category.fields ?? []).length} 个）`);
+          p2log(`类别「${category.name}」已准备好`);
         } catch (error) {
           if (error instanceof AtlasApiError && error.status === 409) {
-            p2log(`类别 ${categoryId} 已注册（409），复用现有类别`);
+            p2log("该类别已存在，直接使用");
           } else {
             throw error;
           }
@@ -815,7 +839,7 @@ async function main(): Promise<void> {
       for (const seed of seeds) {
         const category = categories.get(seed.categoryId);
         if (!category) {
-          p2log(`类别 ${seed.categoryId} 未注册，跳过建资源 ${seed.name}`);
+          p2log(`类别未准备好，跳过添加 ${seed.name}`);
           continue;
         }
         const resource = await client.createResource({
@@ -824,25 +848,23 @@ async function main(): Promise<void> {
           position: seed.position,
           properties: samplePropertiesForFields(category.fields, seed.name),
         });
-        p2log(`资源已创建：${resource.name}（${resource.categoryId}，id=${resource.id}）`);
+        p2log(`已添加：${resource.name}`);
       }
       const loaded = await atlas.loadResources({});
-      p2log(`资源图层已加载 ${loaded.count} 个（图标标记 ${loaded.markerCount} 个` +
-        `${loaded.skippedIds.length ? `，跳过坏位置 ${loaded.skippedIds.join(",")}` : ""}）；` +
-        "用右侧下拉按类别筛选，点图标看详情");
+p2log(`已在地图上显示 ${loaded.count} 个地点，可按类别筛选、点图标看详情`);
     }));
   document.getElementById("p2-resource-filter")!
     .addEventListener("change", (event) => {
       const categoryId = (event.target as HTMLSelectElement).value;
       const result = atlas.filterResources(
         categoryId ? { categoryId } : {});
-      p2log(`资源筛选：${categoryId || "全部类别"} 显示 ${result.count} 个`);
+      p2log(`筛选后显示 ${result.count} 个地点`);
     });
   atlas.on("resource:click", ({ resource, categoryId }) => {
     const detail = atlas.getResourceDetail(resource.id);
     const rows = detail?.rows
       .map((r) => `${r.label}=${r.value ?? "（空）"}`).join("；");
-    p2log(`资源详情：${resource.name}（${categoryId}）${rows ? ` ${rows}` : ""}`);
+    p2log(`${resource.name}${rows ? `：${rows}` : ""}`);
   });
 
   // 离线纹理/地形（工具2）：黄山 DEM + hillshade 样例同源供给
@@ -862,7 +884,7 @@ async function main(): Promise<void> {
   };
   document.getElementById("btn-fly-huangshan")!.addEventListener("click", () => {
     flyHuangshan(45);
-    texLog("飞到黄山样例区域 [118.169, 30.107] z12.5");
+    texLog("已飞到黄山区域");
   });
   const chkTerrain = document.getElementById("chk-terrain") as HTMLInputElement;
   chkTerrain.addEventListener("change", () => {
@@ -876,15 +898,15 @@ async function main(): Promise<void> {
           attribution: "Terrain: AWS Terrain Tiles / SRTM",
         });
         flyHuangshan(60);
-        texLog(`地形已启用：${info.note}（raster-dem terrarium，源 ${info.sourceId}）`);
+        texLog("平面地形起伏已打开（黄山真实高程）");
       } else {
         removeRasterLayer(rasterMap, "huangshan-dem");
         atlas.map.easeTo({ pitch: 0 });
-        texLog("地形已关闭（setTerrain(null)，源已移除）");
+        texLog("平面地形起伏已关闭");
       }
     } catch (error) {
       chkTerrain.checked = false;
-      texLog(`地形开关失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+      texLog(`地形开关失败：${error instanceof Error ? error.message : String(error)}`);
     }
   });
   const chkHillshade = document.getElementById("chk-hillshade") as HTMLInputElement;
@@ -898,14 +920,14 @@ async function main(): Promise<void> {
           attribution: "Terrain: AWS Terrain Tiles / SRTM",
         });
         flyHuangshan(chkTerrain.checked ? 60 : 0);
-        texLog(`山体阴影已加载：${info.note}（图层 ${info.layerId}）`);
+        texLog("山体阴影已打开");
       } else {
         removeRasterLayer(rasterMap, "huangshan-dem-hillshade");
         texLog("山体阴影已关闭");
       }
     } catch (error) {
       chkHillshade.checked = false;
-      texLog(`山体阴影开关失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+      texLog(`山体阴影开关失败：${error instanceof Error ? error.message : String(error)}`);
     }
   });
   const chkImagery = document.getElementById("chk-imagery") as HTMLInputElement;
@@ -926,7 +948,7 @@ async function main(): Promise<void> {
       const pkg = (res.data ?? []).find((p) => p.tileUrlTemplate);
       if (!pkg) {
         chkImagery.checked = false;
-        texLog("影像未加载：纹理清单无启用的 imagery 包（png-dir 同源 /textures/ 或 mbtiles 经 Martin，当前只有黄山 DEM/hillshade 样例），不造假图层。用 texture_tool.py 导入影像包后此处自动加载。");
+        texLog("影像未加载：目前还没有可用的影像底图包，不造假图层。导入影像包后这里会自动加载。");
         return;
       }
       const info = loadRasterLayer(rasterMap, {
@@ -937,10 +959,10 @@ async function main(): Promise<void> {
         maxzoom: pkg.maxzoom as number | undefined,
         attribution: String(pkg.attribution ?? ""),
       });
-      texLog(`影像已加载：${String(pkg.id)}（${info.note}）`);
+      texLog("影像底图已加载");
     } catch (error) {
       chkImagery.checked = false;
-      texLog(`影像清单查询失败（明示，需 asset:read key）：${error instanceof Error ? error.message : String(error)}`);
+      texLog(`影像清单查询失败（需要有读取权限的访问密钥）：${error instanceof Error ? error.message : String(error)}`);
     }
   });
 
@@ -948,9 +970,9 @@ async function main(): Promise<void> {
     const client = new AtlasClient({ baseUrl: "", accessKey, retries: 1 });
     try {
       const basemaps = await client.getBasemaps();
-      log(`API /api/v1/basemaps 返回 ${Array.isArray(basemaps) ? basemaps.length : "?"} 条：${JSON.stringify(basemaps).slice(0, 300)}`);
+log(`底图清单：共 ${Array.isArray(basemaps) ? basemaps.length : "?"} 个可用底图包`);
     } catch (error) {
-      log(`API 查询失败（明示，不假装成功）：${error instanceof Error ? error.message : String(error)}`);
+      log(`底图清单查询失败：${error instanceof Error ? error.message : String(error)}`);
     }
   });
 }
@@ -964,6 +986,6 @@ function summarize(type: string, payload: unknown): string {
 }
 
 main().catch((error) => {
-  showBanner(`演示初始化失败：${error instanceof Error ? error.message : String(error)}`);
-  log(`初始化失败：${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+  showBanner(`演示页打开失败，请刷新重试（${error instanceof Error ? error.message : String(error)}）`);
+  log(`打开失败：${error instanceof Error ? error.message : String(error)}`);
 });

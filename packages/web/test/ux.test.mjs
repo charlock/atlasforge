@@ -1,0 +1,59 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  ATLAS_UX_CSS, UX_ICON_PATHS, demoNextStep, editorNextStep, uxIcon,
+} from "../dist/ux.js";
+
+test("图标集：统一线宽/圆角，16/20 两档，未知图标回退 info", () => {
+  for (const name of ["menu", "pen", "layers", "save", "publish", "key",
+    "chevron-down", "mountain", "puzzle"]) {
+    assert.ok(UX_ICON_PATHS[name], name);
+  }
+  const icon = uxIcon("pen", 20);
+  assert.match(icon, /width="20" height="20"/);
+  assert.match(icon, /stroke-width="1\.8"/);
+  assert.match(icon, /stroke-linecap="round"/);
+  assert.match(uxIcon("不存在的图标"), /viewBox="0 0 24 24"/);
+  assert.match(ATLAS_UX_CSS, /--ux-accent:/);
+  assert.match(ATLAS_UX_CSS, /\.ux-nextbar/);
+});
+
+test("编辑器下一步：未连接→选图层→绘制→保存→发布 全状态", () => {
+  const base = {
+    hasKey: false, conn: "idle", hasLayer: false, dirtyCount: 0,
+    savedAwaitingPublish: false, drawing: false,
+  };
+  assert.equal(editorNextStep(base).id, "connect");
+  assert.equal(editorNextStep({ ...base, hasKey: true, conn: "err" }).id,
+    "connect");
+  assert.equal(editorNextStep({ ...base, hasKey: true }).id, "connecting");
+  assert.equal(
+    editorNextStep({ ...base, hasKey: true, conn: "ok" }).id, "layer");
+  const ready = { ...base, hasKey: true, conn: "ok", hasLayer: true };
+  assert.equal(editorNextStep(ready).id, "draw");
+  assert.equal(editorNextStep({ ...ready, drawing: true }).id, "drawing");
+  assert.equal(editorNextStep({ ...ready, dirtyCount: 2 }).id, "save");
+  assert.match(editorNextStep({ ...ready, dirtyCount: 2 }).text, /2 处/);
+  assert.equal(
+    editorNextStep({ ...ready, savedAwaitingPublish: true }).id, "publish");
+  // 未保存优先于待发布（保存后又改了先保存）
+  assert.equal(editorNextStep(
+    { ...ready, dirtyCount: 1, savedAwaitingPublish: true }).id, "save");
+  // 文案不带技术术语
+  for (const state of [base, ready,
+    { ...ready, dirtyCount: 1 },
+    { ...ready, savedAwaitingPublish: true }]) {
+    assert.doesNotMatch(editorNextStep(state).text,
+      /access_key|scope|快照|要素|落库/);
+  }
+});
+
+test("演示页下一步：勾工具→切三维→飞黄山", () => {
+  assert.equal(demoNextStep({ enabledTools: 0, viewMode: "2d" }).id,
+    "tools");
+  assert.equal(demoNextStep({ enabledTools: 3, viewMode: "2d" }).id, "3d");
+  assert.match(demoNextStep({ enabledTools: 3, viewMode: "2d" }).text,
+    /3 个工具/);
+  assert.equal(demoNextStep({ enabledTools: 0, viewMode: "3d" }).id,
+    "terrain");
+});
