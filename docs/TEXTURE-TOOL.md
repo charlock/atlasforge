@@ -202,7 +202,9 @@ manifest 为编码/范围事实源。
 ## 未验证 / 后续
 
 - 开关状态未持久化（内存覆盖，重启重置，响应明示）；任务记录内存态。
-- Cesium quantized-mesh 真地形未供给验证（DEM 瓦片明示降级椭球）；
+- Cesium quantized-mesh 真地形已供给（pipeline/make_terrain.py 由
+  黄山 terrarium DEM 反解生成，/terrain/huangshan/ 同源供给，见
+  docs/MARTIN-TERRAIN.md；真实浏览器渲染留部署批次验证）；
   demo 地形/hillshade 已真实浏览器验证（见 OFFLINE-TOOLS 整合批次）。
 - 大区域/高 zoom 切包性能、GeoTIFF 分块/PackBits 真实文件、
   JPEG 影像（PIL 兜底）未以真实大文件验证；栅格 PMTiles 未实现。

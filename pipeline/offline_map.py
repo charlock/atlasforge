@@ -31,6 +31,7 @@ import math
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -492,7 +493,63 @@ def _copy_asset(src: Path, dest: Path, assets: list[dict], root: Path) -> None:
                    "sha256": sha256_file(dest)})
 
 
-def package_offline(*, pmtiles: Path, name: str, version: str, out_dir: Path,
+def verify_mbtiles(path: Path) -> dict:
+    """MBTiles 1.3 structure check: metadata + tiles tables, format,
+    zoom range, bounds, non-empty tile blobs. Read-only."""
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            metadata = dict(conn.execute(
+                "SELECT name, value FROM metadata"))
+            rows = conn.execute(
+                "SELECT zoom_level, COUNT(*), COALESCE(SUM(length(tile_data)),0) "
+                "FROM tiles GROUP BY zoom_level ORDER BY zoom_level").fetchall()
+            empty = conn.execute(
+                "SELECT COUNT(*) FROM tiles WHERE tile_data IS NULL "
+                "OR length(tile_data)=0").fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        raise ToolError(f"MBTiles not a readable SQLite archive: {exc}",
+                        1, "VERIFY_FAILED")
+    errors = []
+    if not metadata.get("format"):
+        errors.append("metadata.format missing (pbf/png/jpg/webp expected)")
+    if not rows:
+        errors.append("tiles table is empty")
+    if empty:
+        errors.append(f"{empty} empty tile blob(s)")
+    bounds = None
+    if metadata.get("bounds"):
+        try:
+            bounds = [float(v) for v in metadata["bounds"].split(",")]
+            if len(bounds) != 4:
+                raise ValueError("bounds must have 4 numbers")
+        except ValueError as exc:
+            errors.append(f"metadata.bounds invalid: {exc}")
+    center = None
+    if metadata.get("center"):
+        try:
+            parts = [float(v) for v in metadata["center"].split(",")]
+            center = parts[:2] if len(parts) >= 2 else None
+        except ValueError:
+            center = None
+    zooms = [r[0] for r in rows]
+    return {
+        "ok": not errors, "errors": errors, "metadata": metadata,
+        "format": metadata.get("format"),
+        "tileCount": sum(r[1] for r in rows),
+        "tilesByZoom": {str(r[0]): r[1] for r in rows},
+        "minZoom": min(zooms) if zooms else None,
+        "maxZoom": max(zooms) if zooms else None,
+        "bounds": bounds, "center": center,
+        "attribution": metadata.get("attribution"),
+    }
+
+
+def package_offline(*, pmtiles: Path | None = None,
+                    mbtiles: Path | None = None,
+                    name: str, version: str, out_dir: Path,
                     style: Path | None = None, glyphs_dir: Path | None = None,
                     sprites_dir: Path | None = None,
                     provenance: dict | None = None,
@@ -500,25 +557,38 @@ def package_offline(*, pmtiles: Path, name: str, version: str, out_dir: Path,
     if not NAME_PATTERN.match(name):
         raise ToolError("name must be a slug [a-z0-9_-], max 64 chars",
                         2, "INVALID_NAME")
-    if not pmtiles.is_file():
-        raise ToolError(f"PMTiles not found: {pmtiles}", 2, "PMTILES_NOT_FOUND")
+    if (pmtiles is None) == (mbtiles is None):
+        raise ToolError("exactly one of --pmtiles / --mbtiles is required",
+                        2, "INVALID_PACKAGE")
+    tile_format = "mbtiles" if mbtiles is not None else "pmtiles"
+    tile_src = mbtiles if mbtiles is not None else pmtiles
+    assert tile_src is not None
+    if not tile_src.is_file():
+        raise ToolError(f"{tile_format} file not found: {tile_src}",
+                        2, "TILE_FILE_NOT_FOUND")
     emit_progress("package")
     verification = None
     if skip_verify:
-        print("WARNING: --skip-verify given; PMTiles structure NOT checked.",
-              flush=True)
-    else:
-        verification = verify_pmtiles(pmtiles)
+        print(f"WARNING: --skip-verify given; {tile_format} structure "
+              "NOT checked.", flush=True)
+    elif tile_format == "pmtiles":
+        verification = verify_pmtiles(tile_src)
         if not verification["ok"]:
             raise ToolError("PMTiles verification failed: "
+                            + "; ".join(verification["errors"]),
+                            1, "VERIFY_FAILED")
+    else:
+        verification = verify_mbtiles(tile_src)
+        if not verification["ok"]:
+            raise ToolError("MBTiles verification failed: "
                             + "; ".join(verification["errors"]),
                             1, "VERIFY_FAILED")
     pkg_dir = out_dir / f"{name}-{version}"
     pkg_dir.mkdir(parents=True, exist_ok=True)
     assets: list[dict] = []
-    tile_name = f"{name}-{version}.pmtiles"
-    _copy_asset(pmtiles, pkg_dir / tile_name, assets, pkg_dir)
-    included, excluded = ["pmtiles"], []
+    tile_name = f"{name}-{version}.{tile_format}"
+    _copy_asset(tile_src, pkg_dir / tile_name, assets, pkg_dir)
+    included, excluded = [tile_format], []
     for label, src, dest in (
             ("style", style, pkg_dir / "basemap" / "style.json"),
             ("glyphs", glyphs_dir, pkg_dir / "basemap" / "glyphs"),
@@ -534,23 +604,72 @@ def package_offline(*, pmtiles: Path, name: str, version: str, out_dir: Path,
     source_desc = prov.get("source") or (
         f"Sample fallback copy of {prov.get('sampleSource')}; "
         "NO Planetiler cut performed" if prov.get("cutPerformed") is False
-        else "OSM data via Planetiler/OpenMapTiles; see provenance")
-    manifest = build_manifest(
-        pkg_dir / tile_name, name=name, version=version, source=source_desc,
-        style="basemap/style.json" if "style" in included else None,
-        extra={
-            "kind": "offline-map-package",
-            "attribution": ATTRIBUTION, "license": LICENSE,
-            "assets": assets, "includedAssets": included,
-            "excludedAssets": excluded,
-            "provenance": provenance or {},
-            "verification": ({"ok": verification["ok"],
-                              "tilesByZoom": verification["tiles_by_zoom"],
-                              "samples": len(verification["samples"])}
-                             if verification else
-                             {"ok": None, "note": "skipped via --skip-verify"}),
-            "cutPerformed": (provenance or {}).get("cutPerformed"),
-        })
+        else "OSM data via Planetiler/OpenMapTiles; see provenance"
+        if tile_format == "pmtiles"
+        else f"MBTiles archive {tile_src.name}; see provenance")
+    verification_summary = (
+        {"ok": verification["ok"],
+         "tilesByZoom": verification.get("tiles_by_zoom")
+         or verification.get("tilesByZoom"),
+         **({"samples": len(verification["samples"])}
+            if "samples" in verification else
+            {"tileCount": verification.get("tileCount")})}
+        if verification else
+        {"ok": None, "note": "skipped via --skip-verify"})
+    extra = {
+        "kind": "offline-map-package",
+        "format": tile_format,
+        "assets": assets, "includedAssets": included,
+        "excludedAssets": excluded,
+        "provenance": provenance or {},
+        "verification": verification_summary,
+        "cutPerformed": prov.get("cutPerformed"),
+    }
+    if tile_format == "pmtiles":
+        manifest = build_manifest(
+            pkg_dir / tile_name, name=name, version=version,
+            source=source_desc,
+            style="basemap/style.json" if "style" in included else None,
+            extra={"attribution": ATTRIBUTION, "license": LICENSE, **extra})
+    else:
+        attribution = prov.get("attribution") or (
+            verification.get("attribution") if verification else None)
+        if not attribution:
+            raise ToolError(
+                "MBTiles package has no attribution (neither provenance "
+                "--attribution nor MBTiles metadata.attribution); "
+                "refusing to package uncredited tiles",
+                2, "ATTRIBUTION_REQUIRED")
+        license_text = prov.get("license") or (
+            (verification.get("metadata") or {}).get("license")
+            if verification else None)
+        if not license_text:
+            raise ToolError(
+                "MBTiles package has no licence record (pass --license); "
+                "refusing to package tiles without a licence (D2)",
+                2, "LICENSE_REQUIRED")
+        tile_path = pkg_dir / tile_name
+        manifest = {
+            "name": name, "version": version,
+            "crs": "EPSG:4326",
+            "crsNote": "WGS84 single package (decision D1); GCJ-02 would "
+                       "be a separate build-time package, never a "
+                       "runtime offset.",
+            "file": tile_name,
+            "bytes": tile_path.stat().st_size,
+            "sha256": sha256_file(tile_path),
+            "tileType": (verification.get("format") if verification else None),
+            "minZoom": verification.get("minZoom") if verification else None,
+            "maxZoom": verification.get("maxZoom") if verification else None,
+            "bounds": verification.get("bounds") if verification else None,
+            "center": verification.get("center") if verification else None,
+            "tileCount": verification.get("tileCount") if verification else None,
+            "style": "basemap/style.json" if "style" in included else None,
+            "attribution": attribution, "license": license_text,
+            "source": source_desc,
+            "generatedAt": now_iso(),
+            **extra,
+        }
     (pkg_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8")
@@ -569,15 +688,24 @@ def publish_package(*, package_dir: Path, deploy_dir: Path,
     tile_file = manifest.get("file")
     src = package_dir / tile_file if tile_file else None
     if not src or not src.is_file():
-        raise ToolError(f"package tile file missing: {src}", 2, "PMTILES_NOT_FOUND")
+        raise ToolError(f"package tile file missing: {src}", 2, "TILE_FILE_NOT_FOUND")
+    tile_format = manifest.get("format") or (
+        "mbtiles" if str(tile_file).endswith(".mbtiles") else "pmtiles")
+    if tile_format not in ("pmtiles", "mbtiles"):
+        raise ToolError(f"unsupported package format: {tile_format!r}",
+                        2, "INVALID_PACKAGE")
     if sha256_file(src) != manifest.get("sha256"):
-        raise ToolError("package PMTiles sha256 does not match its manifest; "
-                        "refusing to publish a corrupted package",
+        raise ToolError(f"package {tile_format} sha256 does not match its "
+                        "manifest; refusing to publish a corrupted package",
                         1, "SHA256_MISMATCH")
     emit_progress("publish")
-    pmtiles_dir = deploy_dir / "pmtiles"
-    pmtiles_dir.mkdir(parents=True, exist_ok=True)
-    dest = pmtiles_dir / tile_file
+    # Martin-watched directory per format (deploy/martin.yaml). The
+    # temp name does not match *.pmtiles/*.mbtiles, so the supervisor
+    # only sees the package at the atomic rename; previous package
+    # versions stay on disk and remain served for rollback.
+    tile_dir = deploy_dir / tile_format
+    tile_dir.mkdir(parents=True, exist_ok=True)
+    dest = tile_dir / tile_file
     tmp = dest.with_name(dest.name + ".tmp")
     shutil.copyfile(src, tmp)
     os.replace(tmp, dest)
@@ -592,7 +720,7 @@ def publish_package(*, package_dir: Path, deploy_dir: Path,
     entry = {
         "id": Path(tile_file).stem,
         "name": manifest.get("name"), "version": manifest.get("version"),
-        "crs": manifest.get("crs", "EPSG:4326"), "format": "pmtiles",
+        "crs": manifest.get("crs", "EPSG:4326"), "format": tile_format,
         "file": tile_file, "style": manifest.get("style"),
         "bounds": manifest.get("bounds"), "center": manifest.get("center"),
         "minZoom": manifest.get("minZoom"), "maxZoom": manifest.get("maxZoom"),
@@ -626,9 +754,14 @@ def publish_package(*, package_dir: Path, deploy_dir: Path,
     return {"publishedFile": str(dest), "indexFile": str(index_path),
             "entry": entry, "packageCount": len(packages),
             "assetsCopied": assets_copied,
-            "note": "Martin serves deploy/data/pmtiles; restart/reload it if "
-                    "it does not watch the directory. Previous packages are "
-                    "kept for rollback."}
+            "note": f"Martin serves deploy/data/{tile_format} "
+                    f"(deploy/martin.yaml); the supervisor reloads Martin "
+                    "in-place within a few seconds of the atomic rename, "
+                    "no container restart. Verify via /martin/catalog "
+                    f"and one tile /martin/{entry['id']}/{{z}}/{{x}}/{{y}}. "
+                    "Previous packages are kept on disk and still served "
+                    "for rollback (point the style/registry back at the "
+                    "old package id)."}
 
 
 # --------------------------------------------------------------------- CLI
@@ -679,7 +812,12 @@ def main(argv: list[str] | None = None) -> int:
                         "(explicitly not a real cut)")
 
     p = sub.add_parser("package", help="assemble offline package + manifest")
-    p.add_argument("--pmtiles", type=Path, required=True)
+    tile_src = p.add_mutually_exclusive_group(required=True)
+    tile_src.add_argument("--pmtiles", type=Path)
+    tile_src.add_argument("--mbtiles", type=Path,
+                          help="MBTiles archive instead of PMTiles; "
+                               "requires attribution (metadata or "
+                               "--attribution) and --license")
     p.add_argument("--name", required=True)
     p.add_argument("--version", default=datetime.now(timezone.utc).strftime("%Y.%m.%d"))
     p.add_argument("--out-dir", type=Path, required=True)
@@ -688,9 +826,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sprites-dir", type=Path)
     p.add_argument("--provenance-json", type=Path,
                    help="fetch/build sidecar JSON to embed as provenance")
+    p.add_argument("--attribution", help="tile attribution (MBTiles)")
+    p.add_argument("--license", help="tile licence record (MBTiles)")
+    p.add_argument("--source", help="tile source description (MBTiles)")
     p.add_argument("--skip-verify", action="store_true")
 
-    p = sub.add_parser("verify", help="PMTiles header/directory/tile checks")
+    p = sub.add_parser("verify", help="PMTiles/MBTiles structure checks")
     p.add_argument("file", type=Path)
     p.add_argument("--manifest", type=Path,
                    help="also check sha256/bytes/zoom against this manifest")
@@ -763,33 +904,46 @@ def main(argv: list[str] | None = None) -> int:
                   f"cutPerformed={result['cutPerformed']})")
         elif args.command == "package":
             provenance = (json.loads(args.provenance_json.read_text("utf-8"))
-                          if args.provenance_json else None)
+                          if args.provenance_json else {})
+            for key in ("attribution", "license", "source"):
+                if getattr(args, key):
+                    provenance[key] = getattr(args, key)
             result = package_offline(
-                pmtiles=args.pmtiles, name=args.name, version=args.version,
+                pmtiles=args.pmtiles, mbtiles=args.mbtiles,
+                name=args.name, version=args.version,
                 out_dir=args.out_dir, style=args.style,
                 glyphs_dir=args.glyphs_dir, sprites_dir=args.sprites_dir,
-                provenance=provenance, skip_verify=args.skip_verify)
+                provenance=provenance or None,
+                skip_verify=args.skip_verify)
             print(f"packaged -> {result['packageDir']} "
                   f"(assets: {result['manifest']['includedAssets']}, "
                   f"excluded: {result['manifest']['excludedAssets']})")
         elif args.command == "verify":
-            result = verify_pmtiles(args.file, samples=args.samples)
+            if args.file.suffix.lower() == ".mbtiles":
+                result = verify_mbtiles(args.file)
+                header = {"min_zoom": result["minZoom"],
+                          "max_zoom": result["maxZoom"],
+                          "bounds": result["bounds"],
+                          "num_addressed_tiles": result["tileCount"]}
+            else:
+                result = verify_pmtiles(args.file, samples=args.samples)
+                header = result["header"]
             if args.manifest:
                 manifest = json.loads(args.manifest.read_text("utf-8"))
                 checks = {
                     "sha256": sha256_file(args.file) == manifest.get("sha256"),
                     "bytes": args.file.stat().st_size == manifest.get("bytes"),
-                    "minZoom": result["header"]["min_zoom"] == manifest.get("minZoom"),
-                    "maxZoom": result["header"]["max_zoom"] == manifest.get("maxZoom"),
+                    "minZoom": header["min_zoom"] == manifest.get("minZoom"),
+                    "maxZoom": header["max_zoom"] == manifest.get("maxZoom"),
                 }
                 result["manifestChecks"] = checks
                 if not all(checks.values()):
                     result["ok"] = False
                     result["errors"].append(f"manifest mismatch: {checks}")
             print(f"{'OK' if result['ok'] else 'FAIL'} {args.file} "
-                  f"tiles={result['header']['num_addressed_tiles']} "
-                  f"zoom={result['header']['min_zoom']}-{result['header']['max_zoom']} "
-                  f"bounds={result['header']['bounds']}")
+                  f"tiles={header['num_addressed_tiles']} "
+                  f"zoom={header['min_zoom']}-{header['max_zoom']} "
+                  f"bounds={header['bounds']}")
             emit_result({"ok": result["ok"], "command": "verify", **result})
             return 0 if result["ok"] else 1
         elif args.command == "publish":

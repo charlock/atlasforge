@@ -57,6 +57,11 @@ export function loadConfig(env = process.env) {
     path.join(repoRoot, 'deploy', 'data', 'pmtiles'),
     '/app/deploy-data/pmtiles',
   ].filter(Boolean);
+  const mbtilesCandidates = [
+    env.MBTILES_DIR || null,
+    path.join(repoRoot, 'deploy', 'data', 'mbtiles'),
+    '/app/deploy-data/mbtiles',
+  ].filter(Boolean);
 
   return {
     host: env.HOST || '0.0.0.0',
@@ -89,6 +94,7 @@ export function loadConfig(env = process.env) {
       '/app/deploy-data/basemap/manifest.json',
     ].filter(Boolean)),
     pmtilesDir: firstExisting(pmtilesCandidates),
+    mbtilesDir: firstExisting(mbtilesCandidates),
     // 工具2 纹理包目录 + CLI（API 镜像内含 python3 与 pipeline 脚本）。
     textureDir,
     texture: {

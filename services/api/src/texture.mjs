@@ -22,8 +22,10 @@ import { HttpError } from './errors.mjs';
  * Import jobs run pipeline/texture_tool.py as a subprocess (serial
  * queue, real exit code / CLI JSON recorded; progress is stage-only,
  * never a faked percent). png-dir packages are served same-origin by
- * nginx at /textures/<id>/{z}/{x}/{y}.png; mbtiles packages have no
- * static tile endpoint yet (tileUrlTemplate null, stated in the list).
+ * nginx at /textures/<id>/{z}/{x}/{y}.png; mbtiles packages are
+ * served by Martin (the textures directory is a Martin mbtiles path,
+ * deploy/martin.yaml) at <martinPublicUrl>/<file-stem>/{z}/{x}/{y},
+ * hot-reloaded in-place by the Martin supervisor on publish.
  * Enable/disable state is a per-tenant override over the registry
  * file, persisted in PostGIS (texture_package_states, migration 004)
  * when a store is available, so toggles survive restarts and one
@@ -106,8 +108,15 @@ async function readRegistry(config) {
   };
 }
 
-function normalizePackage(p, overrides = {}) {
+function normalizePackage(p, overrides = {}, config) {
   const id = p.id ?? p.name;
+  // Martin source id is the .mbtiles file stem (deploy/martin.yaml
+  // watches the textures directory); it normally equals the package
+  // id, but the file name is the truth Martin serves.
+  const mbtilesStem = typeof p.file === 'string' && p.file.endsWith('.mbtiles')
+    ? path.basename(p.file, '.mbtiles') : id;
+  const martinBase = (config?.martinPublicUrl || 'http://localhost:3001')
+    .replace(/\/$/, '');
   return {
     id,
     name: p.name ?? id,
@@ -132,9 +141,14 @@ function normalizePackage(p, overrides = {}) {
     // ?v= busts CDN-cached 404s from before the nginx fallback tile
     // existed; bump when the fallback/package layout changes.
     tileUrlTemplate: p.format === 'png-dir'
-      ? `/textures/${id}/{z}/{x}/{y}.png?v=20270102` : null,
-    ...(p.format === 'png-dir' ? {} : {
-      tileNote: 'mbtiles 包暂无静态瓦片端点；以 png-dir 发布可同源供给 /textures/。',
+      ? `/textures/${id}/{z}/{x}/{y}.png?v=20270102`
+      : p.format === 'mbtiles'
+        ? `${martinBase}/${mbtilesStem}/{z}/{x}/{y}` : null,
+    ...(p.format === 'mbtiles' ? {
+      tileNote: 'mbtiles 包由 Martin 供给（textures 目录为 Martin ' +
+        'mbtiles 路径，发布后监督进程原地 reload，无需重启容器）。',
+    } : p.format === 'png-dir' ? {} : {
+      tileNote: `未知包格式 ${p.format ?? '(无)'}，无瓦片端点，明示不冒充。`,
     }),
     publishedAt: p.publishedAt ?? null,
   };
@@ -146,7 +160,7 @@ export async function listTexturePackages(ctx) {
   const overrides = await loadOverrides(ctx);
   const kind = ctx.query.get('kind');
   const enabledParam = ctx.query.get('enabled');
-  let list = packages.map((p) => normalizePackage(p, overrides));
+  let list = packages.map((p) => normalizePackage(p, overrides, ctx.config));
   if (kind) list = list.filter((p) => p.kind === kind);
   if (enabledParam !== null) {
     const wanted = enabledParam === 'true';
@@ -161,7 +175,7 @@ export async function listTexturePackages(ctx) {
 export async function getTexturePackage(ctx) {
   const { dir, packages } = await readRegistry(ctx.config);
   const overrides = await loadOverrides(ctx);
-  const found = packages.map((p) => normalizePackage(p, overrides))
+  const found = packages.map((p) => normalizePackage(p, overrides, ctx.config))
     .find((p) => p.id === ctx.params.id);
   if (!found) throw notFound('TEXTURE_PACKAGE_NOT_FOUND',
     'Texture package not found.');
@@ -195,7 +209,7 @@ export async function getTexturePackage(ctx) {
 export async function setTexturePackageEnabled(ctx) {
   const { packages } = await readRegistry(ctx.config);
   const overrides = await loadOverrides(ctx);
-  const found = packages.map((p) => normalizePackage(p, overrides))
+  const found = packages.map((p) => normalizePackage(p, overrides, ctx.config))
     .find((p) => p.id === ctx.params.id);
   if (!found) throw notFound('TEXTURE_PACKAGE_NOT_FOUND',
     'Texture package not found.');

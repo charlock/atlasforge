@@ -20,6 +20,7 @@ export * from "./raster.js";
 // Cesium 本体经 AtlasMap.loadCesiumPlugin 动态 import 独立 chunk。
 export * from "./cesium-camera.js";
 export * from "./cesium-scene.js";
+export * from "./cesium-terrain.js";
 export type {
   AtlasCesiumView, CesiumPluginOptions, CesiumRenderResult,
   LoadedTilesetInfo,

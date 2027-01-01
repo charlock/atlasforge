@@ -8,9 +8,11 @@
  * - Cesium 静态资源（Workers/Assets/Widgets/ThirdParty）由业务同源
  *   供给，baseUrl 指向该目录（如 "./cesium/"），SDK 设置
  *   CESIUM_BASE_URL 后再 import，并注入 Widgets/widgets.css。
- * - 地形为椭球地形（EllipsoidTerrainProvider）：无 DEM 数据时不假装
- *   有真实高程；影像缺省无底图（纯色地表，明示），业务可传同源
- *   UrlTemplate 影像瓦片模板。Ion token 显式清空，杜绝境外请求。
+ * - 地形：传 terrainUrl（同源 quantized-mesh 目录/layer.json）时经
+ *   CesiumTerrainProvider + scene.setTerrain 真加载，DEM 范围外为
+ *   椭球高程并明示；未传或加载失败降级 EllipsoidTerrainProvider，
+ *   不假装有真实高程。影像缺省无底图（纯色地表，明示），业务可传
+ *   同源 UrlTemplate 影像瓦片模板。Ion token 显式清空，杜绝境外请求。
  * - Scene 对象经 cesium-scene.ts 描述符渲染为 Entity，与 2D 共用
  *   同一份 Scene JSON；3D Tiles 经 load3DTiles(url) 加载同源 tileset。
  */
@@ -27,10 +29,18 @@ import {
   type CesiumSceneDescriptor,
   type ModelAssetResolveOptions,
 } from "./cesium-scene.js";
+import {
+  ellipsoidTerrainState,
+  normalizeTerrainUrl,
+  quantizedMeshTerrainState,
+  type CesiumTerrainLoadOptions,
+  type CesiumTerrainState,
+} from "./cesium-terrain.js";
 
 type CesiumModule = typeof CesiumTypes;
 
-export interface CesiumPluginOptions extends ModelAssetResolveOptions {
+export interface CesiumPluginOptions
+  extends ModelAssetResolveOptions, CesiumTerrainLoadOptions {
   /** Cesium 静态资源同源基址（Workers/Assets/Widgets 所在目录）。必填。 */
   baseUrl: string;
   /** 容器；缺省由 AtlasMap 在地图容器内建覆盖层。 */
@@ -72,6 +82,8 @@ export class AtlasCesiumView {
   private readonly tilesets = new Map<string, CesiumTypes.Cesium3DTileset>();
   private pickHandler: CesiumTypes.ScreenSpaceEventHandler | null = null;
   private destroyed = false;
+  private terrainState: CesiumTerrainState = ellipsoidTerrainState();
+  private terrainLoadToken = 0;
 
   private constructor(
     Cesium: CesiumModule,
@@ -147,7 +159,71 @@ export class AtlasCesiumView {
 
     const view = new AtlasCesiumView(Cesium, viewer, { ...options, baseUrl });
     view.bindPicking();
+    if (normalizeTerrainUrl(options.terrainUrl)) {
+      // 真地形加载失败只降级椭球并明示（setTerrainUrl 内部处理），
+      // 不让整个三维视图创建失败。
+      await view.setTerrainUrl(options.terrainUrl, {
+        terrainBounds: options.terrainBounds,
+        terrainCredit: options.terrainCredit,
+      });
+    }
     return view;
+  }
+
+  getTerrainState(): CesiumTerrainState {
+    return { ...this.terrainState };
+  }
+
+  /**
+   * 真加载 quantized-mesh 地形（同源 layer.json）：经
+   * CesiumTerrainProvider.fromUrl + scene.setTerrain(new Terrain(promise))。
+   * url 为 null/空切回椭球。加载失败回退椭球、经 onError 明示并在
+   * 返回状态 note 中写明原因，不抛错、不假装真地形。
+   */
+  async setTerrainUrl(
+    url: string | null | undefined,
+    options: Omit<CesiumTerrainLoadOptions, "terrainUrl"> = {},
+  ): Promise<CesiumTerrainState> {
+    const token = ++this.terrainLoadToken;
+    const normalized = normalizeTerrainUrl(url);
+    if (!normalized) {
+      this.viewer.scene.setTerrain(new this.Cesium.Terrain(
+        Promise.resolve(new this.Cesium.EllipsoidTerrainProvider())));
+      this.terrainState = ellipsoidTerrainState();
+      return this.getTerrainState();
+    }
+    const providerPromise = this.Cesium.CesiumTerrainProvider.fromUrl(
+      normalized, {
+        credit: options.terrainCredit,
+        requestVertexNormals: false,
+        requestWaterMask: false,
+        requestMetadata: false,
+      });
+    this.viewer.scene.setTerrain(
+      new this.Cesium.Terrain(providerPromise));
+    try {
+      await providerPromise;
+    } catch (error) {
+      if (token !== this.terrainLoadToken || this.destroyed) {
+        return this.getTerrainState();
+      }
+      const message = `quantized-mesh 地形加载失败（${normalized}）：${
+        error instanceof Error ? error.message : String(error)}`;
+      this.viewer.scene.setTerrain(new this.Cesium.Terrain(
+        Promise.resolve(new this.Cesium.EllipsoidTerrainProvider())));
+      this.terrainState = ellipsoidTerrainState(message);
+      this.options.onError?.(this.terrainState.note);
+      return this.getTerrainState();
+    }
+    if (token !== this.terrainLoadToken || this.destroyed) {
+      return this.getTerrainState();
+    }
+    this.terrainState = quantizedMeshTerrainState({
+      terrainUrl: normalized,
+      terrainBounds: options.terrainBounds,
+      terrainCredit: options.terrainCredit,
+    });
+    return this.getTerrainState();
   }
 
   /** 渲染/刷新 Scene 对象（与 2D 同一份对象集，切换不丢）。 */

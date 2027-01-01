@@ -150,6 +150,12 @@ async function main(): Promise<void> {
     cesium: {
       baseUrl: new URL("./cesium/", window.location.href).href,
       modelBaseUrl: new URL("./3d/models/", window.location.href).href,
+      // 黄山真地形：同源 quantized-mesh（pipeline/make_terrain.py 由
+      // terrarium DEM 反解生成）；真实高程仅在 DEM bbox 内，范围外
+      // 羽化过渡至椭球，加载失败降级椭球并明示。
+      terrainUrl: "/terrain/huangshan/",
+      terrainBounds: [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
+      terrainCredit: "Terrain: AWS Terrain Tiles / SRTM",
     },
     onViewModeChange: (mode) => log(`视图切换：${mode}`),
     onError: (error) => {
@@ -305,6 +311,7 @@ async function main(): Promise<void> {
         btnView3d.classList.toggle("active", target === "3d");
         p3Log(`已切换到 ${target}（${Math.round(performance.now() - started)}ms，` +
           "相机中心/朝向/俯仰近似同步，Scene 对象双引擎共用）");
+        if (target === "3d") p3Log(atlas.getTerrainState().note);
       } catch (error) {
         p3Log(`三维切换失败（保持 2D）：${error instanceof Error ? error.message : String(error)}`);
       } finally {
@@ -336,9 +343,30 @@ async function main(): Promise<void> {
         btnView3d.textContent = "切换回 2D";
         btnView3d.classList.add("active");
         atlas.getCesiumView()?.flyToCenter([121.5005, 31.2365], 2600, -42);
-        p3Log("三维相机飞到陆家嘴（range 2600m，俯仰 -42°）");
+        p3Log("三维相机飞到陆家嘴（range 2600m，俯仰 -42°；陆家嘴在黄山 DEM 范围外，为椭球高程）");
       } catch (error) {
         p3Log(`三维飞行失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
+  });
+  document.getElementById("btn-fly-terrain-3d")!.addEventListener("click", () => {
+    void (async () => {
+      try {
+        if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
+        btnView3d.textContent = "切换回 2D";
+        btnView3d.classList.add("active");
+        const state = await atlas.setCesiumTerrain({
+          terrainUrl: "/terrain/huangshan/",
+          terrainBounds: [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
+          terrainCredit: "Terrain: AWS Terrain Tiles / SRTM",
+        });
+        p3Log(state.note);
+        atlas.getCesiumView()?.flyToCenter([118.169, 30.107], 14000, -38);
+        p3Log(state.terrain === "quantized-mesh"
+          ? "三维相机飞到黄山（range 14000m，俯仰 -38°），应见真实起伏（DEM 高程约 285–1817m，SRTM 约 30m 分辨率）"
+          : "地形已降级椭球，飞到黄山位置但无真实起伏（见上方降级原因）");
+      } catch (error) {
+        p3Log(`真地形飞行失败：${error instanceof Error ? error.message : String(error)}`);
       }
     })();
   });
@@ -882,7 +910,7 @@ async function main(): Promise<void> {
       const pkg = (res.data ?? []).find((p) => p.tileUrlTemplate);
       if (!pkg) {
         chkImagery.checked = false;
-        texLog("影像未加载：纹理清单无启用的 imagery png-dir 包（当前只有黄山 DEM/hillshade 样例），不造假图层。用 texture_tool.py 导入影像包后此处自动加载。");
+        texLog("影像未加载：纹理清单无启用的 imagery 包（png-dir 同源 /textures/ 或 mbtiles 经 Martin，当前只有黄山 DEM/hillshade 样例），不造假图层。用 texture_tool.py 导入影像包后此处自动加载。");
         return;
       }
       const info = loadRasterLayer(rasterMap, {

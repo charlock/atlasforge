@@ -1,0 +1,41 @@
+{
+  "schema": "atlasforge-texture-manifest/1",
+  "tool": {
+    "name": "make_sample_mbtiles.py",
+    "version": "1.0.0"
+  },
+  "name": "huangshan-dem-mbtiles",
+  "kind": "dem",
+  "crs": "EPSG:4326",
+  "tileScheme": "xyz-web-mercator",
+  "tileSize": 256,
+  "format": "mbtiles",
+  "file": "huangshan-dem-mbtiles.mbtiles",
+  "bbox": [
+    118.125,
+    30.06909396443886,
+    118.212890625,
+    30.145139954429094
+  ],
+  "minzoom": 10,
+  "maxzoom": 13,
+  "tileCount": 7,
+  "encoding": "terrarium",
+  "license": {
+    "source": "AWS Terrain Tiles (Mapzen) terrarium",
+    "license": "Open data, attribution required; composite incl. SRTM (NASA/USGS)",
+    "expires": "perpetual"
+  },
+  "attribution": "Terrain: AWS Terrain Tiles / SRTM",
+  "synthetic": false,
+  "source": {
+    "format": "png-dir-repackaged",
+    "sourcePackage": "huangshan-dem",
+    "sourceManifestSha256": "ddea1be6057cc721f5c487815f7ac65245bc4a3ae24adbd243d00762e2f51435",
+    "note": "Tiles copied byte-for-byte from the png-dir package; no resampling. Served by Martin from the textures directory (deploy/martin.yaml)."
+  },
+  "warnings": [],
+  "generatedAt": "2027-01-01T05:49:44Z",
+  "sha256": "420881a6e9620b75ba09eb19d08796b157767802609307c0c7f1837aadcf7b78",
+  "sizeBytes": 1015808
+}

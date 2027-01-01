@@ -61,13 +61,23 @@ services:
   martin:
     image: ghcr.io/maplibre/martin:v0.15.0
     restart: unless-stopped
-    # Serves every *.pmtiles file in deploy/data/pmtiles (read-only).
-    # Tile URL shape: http://<host>:<MARTIN_PORT>/<package-id>/{z}/{x}/{y}
-    command: ["--listen-addresses", "0.0.0.0:3000", "/data/pmtiles"]
+    # Serves *.pmtiles from deploy/data/pmtiles and *.mbtiles from
+    # deploy/data/mbtiles + deploy/data/textures (read-only), per
+    # deploy/martin.yaml. Tile URL: /<package-id>/{z}/{x}/{y}.
+    # v0.15.0 does not watch directories itself (that landed in
+    # Martin 1.8/1.11), so a supervisor entrypoint fingerprints the
+    # package dirs and restarts only the Martin process in-place when
+    # a publish lands -- no container restart. See the script header.
+    entrypoint: ["/bin/sh", "/usr/local/bin/atlas-martin-entrypoint.sh"]
     environment:
       RUST_LOG: ${MARTIN_LOG:-info}
+      MARTIN_WATCH_INTERVAL_SECONDS: ${MARTIN_WATCH_INTERVAL_SECONDS:-2}
     volumes:
       - ./data/pmtiles:/data/pmtiles:ro
+      - ./data/mbtiles:/data/mbtiles:ro
+      - ./data/textures:/data/textures:ro
+      - ./martin.yaml:/etc/atlasforge/martin.yaml:ro
+      - ./martin-entrypoint.sh:/usr/local/bin/atlas-martin-entrypoint.sh:ro
     ports:
       - "${MARTIN_PORT:-3001}:3000"
     networks: [atlasforge]
@@ -106,6 +116,7 @@ services:
       MARTIN_PUBLIC_URL: ${MARTIN_PUBLIC_URL:-http://localhost:3001}
       BASEMAP_MANIFEST_PATH: /app/deploy-data/basemap-packages.json
       PMTILES_DIR: /app/deploy-data/pmtiles
+      MBTILES_DIR: /app/deploy-data/mbtiles
       # Offline tools: texture registry + offline job paths. deploy-data
       # is read-only here; job work dirs live in container /tmp, and
       # publish steps that write deploy-data fail honestly in-container
@@ -143,6 +154,9 @@ services:
       - ./nginx/demo.conf:/etc/nginx/conf.d/default.conf:ro
       - ./data/basemap:/usr/share/nginx/basemap-data:ro
       - ./data/textures:/usr/share/nginx/textures-data:ro
+      # Cesium quantized-mesh terrain (pipeline/make_terrain.py output):
+      # nginx serves /terrain/<name>/layer.json + {z}/{x}/{y}.terrain.
+      - ./data/terrain:/usr/share/nginx/terrain-data:ro
     ports:
       - "${DEMO_PORT:-8080}:80"
     depends_on: [api, martin]

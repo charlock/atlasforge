@@ -5,6 +5,15 @@ dist/
 deploy/data/pmtiles/*.pmtiles
 !deploy/data/pmtiles/lujiazui-sample.pmtiles
 !deploy/data/pmtiles/lujiazui-2027.01.01.pmtiles
+# MBTiles packages are data, synced to the VPS mbtiles/textures dirs;
+# only the small Huangshan DEM sample is kept in git as a fixture.
+deploy/data/mbtiles/*.mbtiles
+deploy/data/textures/*.mbtiles
+!deploy/data/textures/huangshan-dem-mbtiles.mbtiles
+# Quantized-mesh terrain tiles are generated (pipeline/make_terrain.py,
+# ~12MB for Huangshan), not in git; layer.json/manifest stay tracked and
+# deploy syncs the generated tiles to the VPS terrain data dir.
+deploy/data/terrain/**/*.terrain
 pipeline/*.jar
 pipeline/*.pbf
 .DS_Store
