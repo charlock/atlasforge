@@ -83,4 +83,40 @@ export const BUILTIN_TOOLS: ToolPluginDefinition[] = [
     },
     load: async () => (await import("./adapters/draw.js")).default,
   },
+  {
+    manifest: {
+      id: "footprint", name: "真实尺寸摆放", version: "1.0.0",
+      dependencies: ["maplibre-gl-footprint@1.0.0 (git tag)"],
+      origin: "third-party", license: "MIT",
+      description: "真实米制矩形摆放/拖动/旋转（舞台/货车/帐篷）",
+    },
+    load: async () => (await import("./adapters/footprint.js")).default,
+  },
+  {
+    manifest: {
+      id: "elevation", name: "高程查询", version: "1.0.0",
+      dependencies: ["atlasforge:builtin"],
+      origin: "builtin", license: "MIT（自研）",
+      description: "点击查同源 DEM 高程，无数据明示（第三方编码不匹配）",
+    },
+    load: async () => (await import("./adapters/elevation.js")).default,
+  },
+  {
+    manifest: {
+      id: "route-snapper", name: "沿路吸附", version: "1.0.0",
+      dependencies: ["atlasforge:builtin"],
+      origin: "builtin", license: "MIT（自研）",
+      description: "途经点吸附自有路网并沿路求径（第三方 WASM 图文件剔除）",
+    },
+    load: async () => (await import("./adapters/route-snapper.js")).default,
+  },
+  {
+    manifest: {
+      id: "style-switcher", name: "样式切换", version: "1.0.0",
+      dependencies: ["map-gl-style-switcher@0.11.0"],
+      origin: "third-party", license: "MIT",
+      description: "同源底图样式切换（包内境外预设不用）",
+    },
+    load: async () => (await import("./adapters/style-switcher.js")).default,
+  },
 ];

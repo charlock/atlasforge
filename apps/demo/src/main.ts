@@ -201,7 +201,28 @@ async function main(): Promise<void> {
     toolsLogEl.scrollTop = toolsLogEl.scrollHeight;
     log(message);
   };
+  const ring = (demoScene.objects.find((o) => o.type === "path") as
+    { coordinates?: [number, number][] } | undefined)?.coordinates ?? [];
   const toolOptions: Record<string, Record<string, unknown>> = {
+    elevation: {
+      tileUrl: "/textures/huangshan-dem/{z}/{x}/{y}.png?v=20270102",
+      zoom: 13,
+    },
+    "route-snapper": {
+      network: {
+        type: "FeatureCollection",
+        features: [{
+          type: "Feature", properties: { name: "陆家嘴环路（演示路网）" },
+          geometry: { type: "LineString", coordinates: ring },
+        }],
+      },
+    },
+    "style-switcher": {
+      styles: [
+        { id: "light", name: "浅色底图", styleUrl: "/basemap/style.json" },
+        { id: "dark", name: "深色底图", styleUrl: "/basemap/style-dark.json" },
+      ],
+    },
     compare: { leftLabel: "当前底图", rightLabel: "对比底图（同源）" },
     "layers-control": {
       layers: [

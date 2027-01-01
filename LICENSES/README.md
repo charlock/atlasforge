@@ -33,6 +33,8 @@
 | maplibre-gl-temporal-control 1.2.0 | 时间轴工具（懒加载） | MIT | 保留声明；2024 后停更，适配层隔离可替换 |
 | terra-draw 1.42.1 + terra-draw-maplibre-gl-adapter 1.5.0 | 绘制编辑工具（懒加载） | MIT | 保留声明；marker 默认境外图已覆盖 data URI |
 | events 3.3.0 | compare 的 Node events 浏览器 polyfill | MIT | 保留声明 |
+| maplibre-gl-footprint 1.0.0（git tag） | 真实尺寸摆放工具（懒加载） | MIT | 保留声明；npm 未发布，git 钉 tag |
+| map-gl-style-switcher 0.11.0 | 样式切换工具（懒加载，只用 vanilla 入口） | MIT | 保留声明；包内境外预设底图不用 |
 | **OpenStreetMap 数据** | **底图与路网数据源** | **ODbL 1.0** | **见下节，署名不可省略** |
 | OpenMapTiles schema | 瓦片图层结构 | BSD-3-Clause（schema）/ CC-BY（文档，以上游为准） | 样例瓦片经 OpenFreeMap 瓦片集抓取，署名含 OpenMapTiles 与 OSM |
 

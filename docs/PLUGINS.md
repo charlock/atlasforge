@@ -1,6 +1,6 @@
-# 交互工具插件（awesome-maplibre UI Plugins A 组 1–9）
+# 交互工具插件（awesome-maplibre UI Plugins A 组 1–9 + B 组四件）
 
-2027-01-01 主人选定 A 组接入。每个工具**可独立插拔**：独立 chunk
+2027-01-01 主人选定 A 组接入，同日追加 B 组四件（footprint/elevation/route-snapper/style-switcher）。每个工具**可独立插拔**：独立 chunk
 懒加载、统一注册表、单独启用/停用/卸载、停用清理无残留、单插件
 故障隔离。第三方插件与自研适配层分离，替换实现不改调用方。
 
@@ -96,9 +96,35 @@ sourcemap/类型，非 gzip 运行时体积）。
 - 1/7 停更但 ISC/MIT、零/小依赖、功能面窄，经适配层隔离，
   后续可自研替换不改调用方；风险在此明示。
 
+
+### B 组四件（2027-01-01 追加选定）
+
+| # | 工具 | 实现 | 许可 | 维护 | 包体/依赖 | MapLibre 兼容 | 境外请求处置 |
+|---|---|---|---|---|---|---|---|
+| B1 | 真实尺寸摆放 | `maplibre-gl-footprint@1.0.0`（git tag 钉版，npm 未发布） | MIT | 2026-12 活跃 | 单文件 10.5KB 零依赖 | 声明 4/5/6 | 无 |
+| B2 | 高程查询 | **自研等价** | MIT（自研） | — | 零依赖 | — | 只读同源 DEM 瓦片 |
+| B3 | 沿路吸附 | **自研等价** | MIT（自研） | — | 零依赖 | — | 无（自有路网 GeoJSON） |
+| B4 | 样式切换 | `map-gl-style-switcher@0.11.0` | MIT | 2026-12 活跃 | 389KB unpacked（含 React 入口，只用 vanilla） | peer `maplibre-gl>=2` | 包内境外预设底图一律不用，只传同源样式 |
+
+B 组剔除理由：
+
+- **B2 第三方高程** `@watergis/maplibre-gl-elevation@1.0.9`
+  （MIT）：npm 版停在 2022-04，按 Mapbox terrain-rgb 解码，
+  与同源 DEM 的 terrarium 编码不匹配会给出错误高程。改自研：
+  点击直读同源 terrarium 瓦片像素解码（黄山 DEM 样例），
+  无瓦片/透明像素明示无数据、不估算不造数。
+- **B3 第三方沿路吸附** `route-snapper@0.4.9`（Apache-2.0）：
+  Rust/WASM + 预构建二进制图文件（须 Rust 工具链生成
+  snap.bin），与自有路网后端 Dijkstra 重复且新增 WASM 供给面。
+  改自研：吃自有路网 GeoJSON，吸附最近路段 + 沿路 Dijkstra
+  求径，不连通明示不直连造线。
+- B4 样式切换只用 vanilla `StyleSwitcherControl`；同源样式为
+  浅色 `style.json` 与深色变体 `style-dark.json`（同源生成）；
+  切换后场景/图层由 AtlasMap styledata 重挂，停用恢复原样式。
+
 ## 接入面
 
-- **demo** `/demo/`「交互工具插件」区：8 工具逐个开关、全部停用、
+- **demo** `/demo/`「交互工具插件」区：12 工具逐个开关、全部停用、
   模拟单插件加载失败（故障隔离演示），状态与事件日志明示。
 - **editor** `/editor/`：测量/导出/图层控制/Terra 绘制开关；
   Terra 绘制完成自动转入当前图层编辑态，走现有保存落库路径
