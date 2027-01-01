@@ -1776,7 +1776,9 @@ async function refreshOfflineJobs(): Promise<void> {
         `<span class="meta">${escapeHtml(JOB_STATUS_LABELS[j.status] ?? j.status)}` +
         `${j.createdAt ? ` · ${escapeHtml(j.createdAt.slice(0, 16).replace("T", " "))}` : ""}` +
         `${j.progress?.percent != null ? ` · ${j.progress.percent}%` : ""}</span>` +
-        `${j.error ? `<span class="meta">${escapeHtml(j.error.message ?? "")}</span>` : ""}</span>` +
+        `${j.error ? `<span class="meta">${escapeHtml(j.error.code === "INTERRUPTED_BY_RESTART"
+          ? "服务重启时任务未完成，已停止（不会自动恢复，需要时重新创建）"
+          : j.error.message ?? "")}</span>` : ""}</span>` +
         `<button type="button" data-job-log="${escapeHtml(j.id)}" data-job-type="${escapeHtml(j.type)}">${uxIcon("list")}日志</button></li>`).join("")
       : `<li class="note">暂无任务记录</li>`;
     list.querySelectorAll<HTMLButtonElement>("[data-job-log]")
