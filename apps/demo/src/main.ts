@@ -4,7 +4,10 @@
  * 为空底图，对象层/点选/框选/事件仍可完整演示，不假报底图正常。
  */
 import "maplibre-gl/dist/maplibre-gl.css";
-import { AtlasMap, ATLAS_MAP_CSS } from "@atlasforge/web";
+import {
+  AtlasMap, ATLAS_MAP_CSS, loadRasterLayer, loadTerrainLayer,
+  removeRasterLayer, type RasterMapLike,
+} from "@atlasforge/web";
 import {
   AtlasApiError, AtlasClient, samplePropertiesForFields,
   type AtlasFeature, type LngLat, type Scene, type SelectedFeature,
@@ -50,7 +53,7 @@ function escapeHtml(s: string): string {
 const demoScene: Scene = {
   sceneVersion: "1.0",
   crs: "WGS84",
-  basemap: { id: "lujiazui-sample", version: "2026.12", style: "default@1" },
+  basemap: { id: "lujiazui-2027.01.01", version: "2027.01.01", style: "default@1" },
   camera: { center: [121.5005, 31.2365], zoom: 14.5, pitch: 0, bearing: 0 },
   bookmarks: [
     { name: "陆家嘴全景", center: [121.5005, 31.2365], zoom: 14.5 },
@@ -704,6 +707,105 @@ async function main(): Promise<void> {
     const rows = detail?.rows
       .map((r) => `${r.label}=${r.value ?? "（空）"}`).join("；");
     p2log(`资源详情：${resource.name}（${categoryId}）${rows ? ` ${rows}` : ""}`);
+  });
+
+  // 离线纹理/地形（工具2）：黄山 DEM + hillshade 样例同源供给
+  const texLogEl = document.getElementById("tex-log")!;
+  const texLog = (message: string) => {
+    texLogEl.textContent += `\n${message}`;
+    texLogEl.scrollTop = texLogEl.scrollHeight;
+    log(message);
+  };
+  const rasterMap = atlas.map as unknown as RasterMapLike;
+  const huangshan = {
+    center: [118.169, 30.107] as [number, number],
+    bbox: [118.125, 30.069, 118.213, 30.145] as [number, number, number, number],
+  };
+  const flyHuangshan = (pitch: number) => {
+    atlas.map.flyTo({ center: huangshan.center, zoom: 12.5, pitch, duration: 1200 });
+  };
+  document.getElementById("btn-fly-huangshan")!.addEventListener("click", () => {
+    flyHuangshan(45);
+    texLog("飞到黄山样例区域 [118.169, 30.107] z12.5");
+  });
+  const chkTerrain = document.getElementById("chk-terrain") as HTMLInputElement;
+  chkTerrain.addEventListener("change", () => {
+    try {
+      if (chkTerrain.checked) {
+        const info = loadTerrainLayer(rasterMap, {
+          id: "huangshan-dem", kind: "dem",
+          tileUrlTemplate: "/textures/huangshan-dem/{z}/{x}/{y}.png?v=20270102",
+          encoding: "terrarium", exaggeration: 1.5,
+          bbox: huangshan.bbox, minzoom: 10, maxzoom: 13,
+          attribution: "Terrain: AWS Terrain Tiles / SRTM",
+        });
+        flyHuangshan(60);
+        texLog(`地形已启用：${info.note}（raster-dem terrarium，源 ${info.sourceId}）`);
+      } else {
+        removeRasterLayer(rasterMap, "huangshan-dem");
+        atlas.map.easeTo({ pitch: 0 });
+        texLog("地形已关闭（setTerrain(null)，源已移除）");
+      }
+    } catch (error) {
+      chkTerrain.checked = false;
+      texLog(`地形开关失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+  const chkHillshade = document.getElementById("chk-hillshade") as HTMLInputElement;
+  chkHillshade.addEventListener("change", () => {
+    try {
+      if (chkHillshade.checked) {
+        const info = loadRasterLayer(rasterMap, {
+          id: "huangshan-dem-hillshade", kind: "hillshade",
+          tileUrlTemplate: "/textures/huangshan-dem-hillshade/{z}/{x}/{y}.png?v=20270102",
+          bbox: huangshan.bbox, minzoom: 10, maxzoom: 13, opacity: 0.55,
+          attribution: "Terrain: AWS Terrain Tiles / SRTM",
+        });
+        flyHuangshan(chkTerrain.checked ? 60 : 0);
+        texLog(`山体阴影已加载：${info.note}（图层 ${info.layerId}）`);
+      } else {
+        removeRasterLayer(rasterMap, "huangshan-dem-hillshade");
+        texLog("山体阴影已关闭");
+      }
+    } catch (error) {
+      chkHillshade.checked = false;
+      texLog(`山体阴影开关失败（明示）：${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+  const chkImagery = document.getElementById("chk-imagery") as HTMLInputElement;
+  chkImagery.addEventListener("change", async () => {
+    if (!chkImagery.checked) {
+      removeRasterLayer(rasterMap, "demo-imagery");
+      texLog("影像已关闭");
+      return;
+    }
+    // 真实查纹理清单：有启用的 imagery png-dir 包才加载，没有就明示。
+    const key = accessKey ||
+      (document.getElementById("layer-key") as HTMLInputElement).value.trim() ||
+      (document.getElementById("p2-key") as HTMLInputElement).value.trim();
+    try {
+      const client = new AtlasClient({ baseUrl: "", accessKey: key || undefined, retries: 0 });
+      const res = await client.request<{ data: Array<Record<string, unknown>> }>(
+        "/api/v1/textures?kind=imagery&enabled=true");
+      const pkg = (res.data ?? []).find((p) => p.tileUrlTemplate);
+      if (!pkg) {
+        chkImagery.checked = false;
+        texLog("影像未加载：纹理清单无启用的 imagery png-dir 包（当前只有黄山 DEM/hillshade 样例），不造假图层。用 texture_tool.py 导入影像包后此处自动加载。");
+        return;
+      }
+      const info = loadRasterLayer(rasterMap, {
+        id: "demo-imagery", kind: "imagery",
+        tileUrlTemplate: String(pkg.tileUrlTemplate),
+        bbox: pkg.bbox as [number, number, number, number] | undefined,
+        minzoom: pkg.minzoom as number | undefined,
+        maxzoom: pkg.maxzoom as number | undefined,
+        attribution: String(pkg.attribution ?? ""),
+      });
+      texLog(`影像已加载：${String(pkg.id)}（${info.note}）`);
+    } catch (error) {
+      chkImagery.checked = false;
+      texLog(`影像清单查询失败（明示，需 asset:read key）：${error instanceof Error ? error.message : String(error)}`);
+    }
   });
 
   document.getElementById("btn-api")!.addEventListener("click", async () => {

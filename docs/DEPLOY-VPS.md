@@ -12,6 +12,8 @@
     rustfs/       RustFS 对象数据
     pmtiles/      底图 PMTiles 包（Martin 只读供给）
     basemap/      style.json / sprites / glyphs / manifest.json
+    textures/     纹理 png-dir 包 + textures.json（nginx /textures/ 同源供给）
+    basemap-packages.json  离线包登记清单
     assets/       预留（资产落地/导出）
   certs/          预留（TLS 在 edge-nginx 终止，证书不放这里，见下）
 ```
@@ -56,6 +58,11 @@ edge 模板 `maps.satank.cn` server 块经 `atlasforge-edge` 网络反代到
 
 ## 代码更新
 
-当前以本地打包同步到 `app/`（rsync，排除 node_modules 与 .env）。
+当前以本地打包同步到 `app/`（rsync，排除 node_modules 与 .env；
+须带 `--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r`，构建机文件 0660 直同步会让
+容器内 node/nginx 用户读不了而 403/重启循环，2027-01-01 实测）。
+数据文件另同步到 `data/`（pmtiles/basemap-packages.json/basemap/style.json/
+textures/），新 PMTiles 包同步后重启 Martin。API 镜像构建上下文为仓根
+（`docker compose build api`，含 python3 + pipeline 离线工具 CLI）。
 后续可在 VPS 生成只读 Deploy Key 加到私仓后改为 `git pull` 更新；
 数据目录 `data/` 与 `.env` 不受代码更新影响。

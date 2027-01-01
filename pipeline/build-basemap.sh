@@ -2,7 +2,7 @@
 # AtlasForge basemap pipeline: OSM PBF -> Planetiler -> PMTiles + manifest.
 #
 # BUILD-TIME ONLY. This script needs network (download planetiler.jar and,
-# unless --pbf points at a local file, the OSM extract) and a JDK 21+.
+# unless --pbf points at a local file, the OSM extract) and a Java 25+ (Planetiler v0.12; older Planetiler 21+).
 # The runtime stack never runs it: Martin serves the finished .pmtiles
 # from deploy/data/pmtiles/ fully offline (design doc ch. 3 / 14).
 #
@@ -97,7 +97,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
 fi
 
 command -v java >/dev/null 2>&1 || {
-  echo "error: java not found. Planetiler needs JDK 21+ on the BUILD machine" >&2
+  echo "error: java not found. Planetiler needs Java 25+ (Planetiler v0.12; older Planetiler 21+) on the BUILD machine" >&2
   echo "       (the runtime stack does not need Java). Install a JDK or use" >&2
   echo "       the prebuilt sample: deploy/data/pmtiles/lujiazui-sample.pmtiles" >&2
   exit 1; }

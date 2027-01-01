@@ -140,6 +140,17 @@
       <p style="font-size:12px;color:#6b7280;margin:8px 0 0">Cesium 懒加载独立 chunk、同源静态资源、零境外请求、无 ion token；地形为椭球（无 DEM 高程）、无影像底图（纯色地表），明示降级。Scene 标注/路径/区域/glTF 模型与 2D 共用同一份对象，切换不丢；3D Tiles 为陆家嘴地标体块样例（近似坐标/真实高度量级，示意几何）。</p>
       <div id="p3-log" data-testid="p3-log" style="max-height:120px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">三维日志：点「切换到 3D」懒加载 Cesium。</div>
     </section>
+    <section id="texture-section">
+      <h2>离线纹理 / 地形（黄山样例包）</h2>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="chk-terrain" data-testid="terrain-checkbox"> 地形 DEM</label>
+        <label class="chk"><input type="checkbox" id="chk-hillshade" data-testid="hillshade-checkbox"> 山体阴影</label>
+        <label class="chk"><input type="checkbox" id="chk-imagery" data-testid="imagery-checkbox"> 影像</label>
+        <button id="btn-fly-huangshan" data-testid="fly-huangshan-btn" type="button">飞到黄山</button>
+      </div>
+      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">黄山 DEM（terrarium 编码，z10–13）与 hillshade 为真实公开地形样例（AWS Terrain Tiles / SRTM，须署名），同源 /textures/ 供给、断网可开；开启后自动飞到黄山区域。影像开关真实查 API 纹理清单：无影像包时明示不加载，不造假图层。</p>
+      <div id="tex-log" data-testid="tex-log" style="max-height:120px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">纹理日志：勾选地形/山体阴影加载黄山样例。</div>
+    </section>
     <section>
       <h2>点选 / 框选结果</h2>
       <div id="results"><span class="empty">尚未选择</span></div>

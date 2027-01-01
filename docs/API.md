@@ -321,6 +321,22 @@ schema 校验失败 `422 RESOURCE_SCHEMA_VALIDATION`，
 `details.fields: [{field, reason}]` 逐字段指明（必填缺失/类型不符/
 enum 值不在 options）。schema 之外的额外 properties 允许保留。
 
+## 离线工具（工具1 离线地图 / 工具2 纹理）
+
+scope 不新增：离线读 `basemap:read`、纹理读 `asset:read`、写均
+`asset:write`（常驻 16-scope key 直接可用）。端点、容器能力边界与
+授权合规见 `docs/OFFLINE-TOOLS.md`；分册 `OFFLINE-MAP-TOOL.md` /
+`TEXTURE-TOOL.md`。纹理 png-dir 瓦片同源供给
+`/textures/<id>/{z}/{x}/{y}.png`（非 API，nginx 静态）。
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `POST /api/v1/offline/estimate` | basemap:read | bbox+zoom 估算（区间，假设明示） |
+| `POST/GET /api/v1/offline/jobs`、`GET …/:id`、`GET …/:id/log`、`POST …/:id/cancel` | asset:write / basemap:read | 离线切包任务（容器内 build 缺 JDK 真实失败明示） |
+| `GET /api/v1/offline/packages` | basemap:read | 离线包清单 |
+| `GET /api/v1/textures`、`GET/PATCH /api/v1/textures/:id` | asset:read / asset:write | 纹理包清单/详情/启停（内存覆盖明示） |
+| `POST/GET /api/v1/textures/jobs`、`GET …/:id` | asset:write / asset:read | 纹理导入任务（真跑 texture_tool.py） |
+
 ## 数据与隔离实现口径
 
 - 迁移 `002_layers.sql`：`layers/features/snapshots/feature_history/scenes/

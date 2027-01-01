@@ -1,0 +1,54 @@
+{
+  "schema": "atlasforge-texture-manifest/1",
+  "tool": {
+    "name": "texture_tool.py",
+    "version": "1.0.0"
+  },
+  "name": "huangshan-dem-hillshade",
+  "kind": "hillshade",
+  "crs": "EPSG:4326",
+  "tileScheme": "xyz-web-mercator",
+  "tileSize": 256,
+  "format": "png-dir",
+  "file": "huangshan-dem-hillshade",
+  "bbox": [
+    118.125,
+    30.06909396443886,
+    118.212890625,
+    30.145139954429094
+  ],
+  "minzoom": 10,
+  "maxzoom": 13,
+  "tileCount": 7,
+  "skippedTransparentTiles": 15,
+  "encoding": null,
+  "license": {
+    "source": "AWS Terrain Tiles (Mapzen) terrarium",
+    "license": "Open data, attribution required; composite incl. SRTM (NASA/USGS)",
+    "expires": "perpetual"
+  },
+  "attribution": "Terrain: AWS Terrain Tiles / SRTM",
+  "synthetic": false,
+  "source": {
+    "format": "esri-ascii-grid",
+    "width": 512,
+    "height": 443,
+    "bands": 1,
+    "nodata": -9999.0,
+    "derived": "hillshade",
+    "algorithm": "Horn 3x3 gradient, pure python"
+  },
+  "warnings": [
+    "hillshade 邻域 nodata 以中心高程替代，边缘/空洞处明示近似。"
+  ],
+  "generatedAt": "2027-01-01T01:46:54Z",
+  "sha256": "d03658c9a7a0c6be2ba87c80b6278fc735e743e31e27c51ce4629e1fac9476d0",
+  "sizeBytes": 447123,
+  "hillshade": {
+    "azimuth": 315.0,
+    "altitude": 45.0,
+    "exaggeration": 1.0,
+    "algorithm": "Horn 3x3 gradient, pure python",
+    "derivedFrom": "huangshan-dem"
+  }
+}

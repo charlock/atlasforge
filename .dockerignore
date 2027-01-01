@@ -1,0 +1,16 @@
+# API image build context is the repo root (services/api/Dockerfile);
+# only services/api + pipeline/*.py are copied in. Keep the context
+# small: no node_modules, no app dist, no deploy data (glyphs/pmtiles).
+.git
+node_modules
+**/node_modules
+apps
+packages
+deploy
+docs
+db
+scripts
+**/dist
+*.md
+pipeline/.work
+services/api/test

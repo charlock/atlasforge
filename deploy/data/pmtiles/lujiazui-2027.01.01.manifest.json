@@ -1,0 +1,126 @@
+{
+  "name": "lujiazui",
+  "version": "2027.01.01",
+  "kind": "offline-map-package",
+  "crs": "EPSG:4326",
+  "crsNote": "WGS84 single package (decision D1); GCJ-02 would be a separate build-time package, never a runtime offset.",
+  "file": "lujiazui-2027.01.01.pmtiles",
+  "bytes": 1978566,
+  "sha256": "a9f9eead2d892307a42b4ea16a34d4b85a60c5d928054ebb0fe218e904dd0bd2",
+  "tileType": "mvt",
+  "tileCompression": "gzip",
+  "minZoom": 0,
+  "maxZoom": 14,
+  "bounds": [
+    121.47,
+    31.22,
+    121.53,
+    31.26
+  ],
+  "center": [
+    121.5,
+    31.24
+  ],
+  "centerZoom": 13,
+  "tileCount": 29,
+  "style": "basemap/style.json",
+  "attribution": "© OpenStreetMap contributors",
+  "attributionHtml": "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors",
+  "license": "ODbL-1.0 (OpenStreetMap data); attribution required, share-alike applies to derived databases",
+  "source": "OSM data via Planetiler/OpenMapTiles; see provenance",
+  "generatedAt": "2027-01-01T01:44:06+00:00",
+  "assets": [
+    {
+      "path": "lujiazui-2027.01.01.pmtiles",
+      "bytes": 1978566,
+      "sha256": "a9f9eead2d892307a42b4ea16a34d4b85a60c5d928054ebb0fe218e904dd0bd2"
+    },
+    {
+      "path": "basemap/style.json",
+      "bytes": 5139,
+      "sha256": "0fd2b98bc9578f56a58bf3fb90b5a9937c80bbb1cd408abc1e3e6dd78d9ccf71"
+    },
+    {
+      "path": "basemap/sprites/README.md",
+      "bytes": 589,
+      "sha256": "db79ee0c09d67e82ed1844487bc61998dc52b55a14f406adc33dab502210effc"
+    },
+    {
+      "path": "basemap/sprites/sprite.json",
+      "bytes": 3,
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "path": "basemap/sprites/sprite.png",
+      "bytes": 96,
+      "sha256": "8d447892b6efbc450beab391a7003090694cfcd0014d20766150112cab1675a0"
+    },
+    {
+      "path": "basemap/sprites/sprite@2x.json",
+      "bytes": 3,
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "path": "basemap/sprites/sprite@2x.png",
+      "bytes": 143,
+      "sha256": "e1cabc0d8e1e6da0ae3da0f7505ad25fa945baae636baeb0bd3465bf7c5a60dc"
+    }
+  ],
+  "includedAssets": [
+    "pmtiles",
+    "style",
+    "sprites"
+  ],
+  "excludedAssets": [
+    "glyphs"
+  ],
+  "provenance": {
+    "file": "lujiazui-real.pmtiles",
+    "bytes": 1978566,
+    "sha256": "a9f9eead2d892307a42b4ea16a34d4b85a60c5d928054ebb0fe218e904dd0bd2",
+    "cutPerformed": true,
+    "engine": "planetiler",
+    "java": "OpenJDK 64-Bit Server VM warning: Insufficient space for shared memory file: /tmp/hsperfdata_root/4801",
+    "planetilerJar": "planetiler.jar",
+    "planetilerJarSha256": "ac28bc89eeca0067519fcb98996a6b4ed662e1c0cd3afdb2952e7174c19f6352",
+    "planetilerVersionRequested": "latest",
+    "pbf": "shanghai.osm.pbf",
+    "pbfBytes": 26408748,
+    "pbfSha256": "8c83682a53b7c40968eeb4013d37c37ef23d36433db12257a9ebb8043a3d300e",
+    "requestedBbox": [
+      121.47,
+      31.22,
+      121.53,
+      31.26
+    ],
+    "requestedZoom": [
+      0,
+      14
+    ],
+    "durationSeconds": 55.7,
+    "generatedAt": "2027-01-01T01:44:02+00:00",
+    "source": "Geofabrik Shanghai extract; Planetiler v0.12.0, Java 25; © OpenStreetMap contributors (ODbL)"
+  },
+  "verification": {
+    "ok": true,
+    "tilesByZoom": {
+      "0": 1,
+      "1": 1,
+      "2": 1,
+      "3": 1,
+      "4": 1,
+      "5": 1,
+      "6": 1,
+      "7": 1,
+      "8": 1,
+      "9": 1,
+      "10": 1,
+      "11": 1,
+      "12": 1,
+      "13": 4,
+      "14": 12
+    },
+    "samples": 3
+  },
+  "cutPerformed": true
+}

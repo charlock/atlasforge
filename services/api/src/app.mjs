@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { KNOWN_SCOPES, generateKey, hashKey, hasScope, isKeyUsable, keyPrefix, parseBearer } from './auth.mjs';
 import { listBasemapPackages } from './basemap.mjs';
 import { HttpError } from './errors.mjs';
+import { offlineRoutes } from './offline.mjs';
 import * as phase1 from './phase1.mjs';
+import { TEXTURE_ROUTES } from './texture.mjs';
 import * as phase2 from './phase2.mjs';
 
 export { HttpError };
@@ -98,6 +100,11 @@ export const ROUTES = [
   { method: 'GET', pattern: '/api/v1/resources/:id', scope: 'resource:read', handler: phase2.getResource },
   { method: 'PATCH', pattern: '/api/v1/resources/:id', scope: 'resource:write', handler: phase2.updateResource },
   { method: 'DELETE', pattern: '/api/v1/resources/:id', scope: 'resource:write', handler: phase2.deleteResource },
+  // ---- Offline tools (工具1 离线地图 / 工具2 纹理): no new scopes,
+  // reads reuse basemap:read / asset:read, writes asset:write, so the
+  // resident 16-scope owner-editor key works unchanged (OFFLINE-TOOLS.md).
+  ...offlineRoutes,
+  ...TEXTURE_ROUTES,
 ];
 
 function matchRoute(method, pathname) {

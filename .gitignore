@@ -4,6 +4,7 @@ dist/
 *.log
 deploy/data/pmtiles/*.pmtiles
 !deploy/data/pmtiles/lujiazui-sample.pmtiles
+!deploy/data/pmtiles/lujiazui-2027.01.01.pmtiles
 pipeline/*.jar
 pipeline/*.pbf
 .DS_Store

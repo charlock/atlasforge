@@ -40,6 +40,18 @@ export function loadConfig(env = process.env) {
     '/app/deploy-data/basemap-packages.json',
   ].filter(Boolean);
 
+  const textureDir = firstExisting([
+    env.TEXTURE_DIR || null,
+    '/app/deploy-data/textures',
+    path.join(repoRoot, 'deploy', 'data', 'textures'),
+  ].filter(Boolean));
+  const deployDataDir = firstExisting([
+    env.OFFLINE_DEPLOY_DIR || null,
+    '/app/deploy-data',
+    path.join(repoRoot, 'deploy', 'data'),
+  ].filter(Boolean));
+  const inContainer = existsSync('/app/pipeline/offline_map.py');
+
   const pmtilesCandidates = [
     env.PMTILES_DIR || null,
     path.join(repoRoot, 'deploy', 'data', 'pmtiles'),
@@ -77,6 +89,35 @@ export function loadConfig(env = process.env) {
       '/app/deploy-data/basemap/manifest.json',
     ].filter(Boolean)),
     pmtilesDir: firstExisting(pmtilesCandidates),
+    // 工具2 纹理包目录 + CLI（API 镜像内含 python3 与 pipeline 脚本）。
+    textureDir,
+    texture: {
+      pythonBin: env.TEXTURE_PYTHON_BIN || 'python3',
+      cliPath: env.TEXTURE_CLI_PATH || (inContainer
+        ? '/app/pipeline/texture_tool.py'
+        : path.join(repoRoot, 'pipeline', 'texture_tool.py')),
+      workDir: env.TEXTURE_WORK_DIR || '/tmp/atlasforge-texture-work',
+    },
+    // 工具1 离线地图任务设置（offline.mjs resolveSettings 消费）。
+    // 容器内无 JDK/Planetiler：build 步真实失败 MISSING_TOOL 明示，
+    // estimate/fetch/package/verify 可用；真切包在构建机跑 CLI。
+    offline: {
+      pythonBin: env.OFFLINE_PYTHON_BIN || 'python3',
+      cliPath: env.OFFLINE_CLI_PATH || (inContainer
+        ? '/app/pipeline/offline_map.py'
+        : path.join(repoRoot, 'pipeline', 'offline_map.py')),
+      workDir: env.OFFLINE_WORK_DIR || (inContainer
+        ? '/tmp/atlasforge-offline-jobs'
+        : path.join(repoRoot, 'pipeline', '.work', 'offline-jobs')),
+      deployDir: deployDataDir,
+      basemapAssetsDir: path.join(deployDataDir, 'basemap'),
+      samplePmtiles: path.join(deployDataDir, 'pmtiles', 'lujiazui-sample.pmtiles'),
+      javaBin: env.OFFLINE_JAVA_BIN || null,
+      planetilerJar: env.OFFLINE_PLANETILER_JAR || env.PLANETILER_JAR || null,
+      javaMem: env.OFFLINE_JAVA_MEM || '4g',
+      maxEstimatedBytes: intEnv(env, 'OFFLINE_MAX_ESTIMATED_BYTES', 2 * 1024 ** 3),
+      jobStorePath: env.OFFLINE_JOB_STORE_PATH || null,
+    },
     s3: {
       endpoint: s3Endpoint,
       // Presigned URLs are handed to browsers/clients, so they must be signed

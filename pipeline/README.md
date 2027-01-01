@@ -6,11 +6,15 @@
 
 | 脚本 | 用途 | 联网 | 依赖 |
 |---|---|---|---|
-| `build-basemap.sh` | OSM PBF → Planetiler → PMTiles + manifest，正式区域包 | 是（下载 jar / PBF；`--pbf` 本地文件可离线） | JDK 21+、python3、curl |
+| `build-basemap.sh` | OSM PBF → Planetiler → PMTiles + manifest，正式区域包 | 是（下载 jar / PBF；`--pbf` 本地文件可离线） | Java 25+ (Planetiler v0.12; older Planetiler 21+)、python3、curl |
 | `make_sample_pmtiles.py` | 抓取少量真实 OSM 矢量瓦片打包成样例 PMTiles（陆家嘴 z10–14） | 是（构建期抓取） | python3 标准库 |
 | `verify_pmtiles.py` | 校验 PMTiles v3：header / 目录 / 计数 / 解压抽样验 MVT | 否 | python3 标准库 |
 | `make_manifest.py` | 由 PMTiles header + sha256 生成 manifest.json | 否 | python3 标准库 |
 | `pmtiles_codec.py` | PMTiles v3 编解码（header / 目录 / Hilbert tile-id / MVT 解析） | 否 | python3 标准库 |
+| `offline_map.py` | 工具1 离线地图获取：estimate/fetch/build/package/verify/publish 一条龙（见 `docs/OFFLINE-MAP-TOOL.md`） | fetch/build 是；其余否 | python3 标准库；build 需 JDK（Planetiler v0.12 需 Java 25+）+ planetiler.jar |
+| `test_offline_map.py` | offline_map 单测（回环 HTTP 续传/重试、打包/发布/损坏拒发、缺工具明示） | 否 | python3 标准库 |
+| `texture_tool.py` | 工具2 纹理贴图：影像/DEM/hillshade 切 png-dir/MBTiles 包+授权登记+发布（见 `docs/TEXTURE-TOOL.md`） | sample-dem 是；其余否 | python3 标准库（PIL 可选解码兜底） |
+| `test_texture_tool.py` | texture_tool 单测（授权/坐标系拒绝、切片、hillshade、发布校验） | 否 | python3 标准库 |
 
 ## 正式切包（Planetiler）
 
@@ -70,3 +74,12 @@ OSM 数据遵循 ODbL：地图界面与交付文档须署名
 manifest 已带）；基于 OSM 修正的衍生数据库对外分发触发 share-alike。
 内网私有化先行，对外公开 / 分发触发时另行法务确认（D1）。
 全组件清单见 `LICENSES/README.md`。
+
+## 离线地图获取工具（工具1）
+
+`offline_map.py` 把选区域→下载→切包→打包→发布串成一条命令链，
+API 侧任务模块 `services/api/src/offline.mjs` spawn 它并解析
+`PROGRESS`/`RESULT` 行报真实进度。用法、配额护栏、协调者接线点与
+Planetiler v0.12 需 Java 25+、辅助源预下载等现实约束见
+`docs/OFFLINE-MAP-TOOL.md`。样例兜底（`--sample-fallback`）必须显式
+开启且全程盖 `cutPerformed=false` 戳，不冒充真实切包。

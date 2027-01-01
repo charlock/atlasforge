@@ -41,7 +41,7 @@ curl -sI http://localhost:<gateway-port>/tiles/lujiazui-sample/14/13721/6694
 
 ## 2. 切包与换包（构建期联网，运行时断网）
 
-正式区域包在构建机切（需 JDK 21+ 与网络，或本地 PBF 离线切），
+正式区域包在构建机切（需 Java 25+ (Planetiler v0.12; older Planetiler 21+) 与网络，或本地 PBF 离线切），
 详见 `pipeline/README.md`：
 
 ```bash

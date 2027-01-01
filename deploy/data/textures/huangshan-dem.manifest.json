@@ -1,0 +1,43 @@
+{
+  "schema": "atlasforge-texture-manifest/1",
+  "tool": {
+    "name": "texture_tool.py",
+    "version": "1.0.0"
+  },
+  "name": "huangshan-dem",
+  "kind": "dem",
+  "crs": "EPSG:4326",
+  "tileScheme": "xyz-web-mercator",
+  "tileSize": 256,
+  "format": "png-dir",
+  "file": "huangshan-dem",
+  "bbox": [
+    118.125,
+    30.06909396443886,
+    118.212890625,
+    30.145139954429094
+  ],
+  "minzoom": 10,
+  "maxzoom": 13,
+  "tileCount": 7,
+  "skippedTransparentTiles": 15,
+  "encoding": "terrarium",
+  "license": {
+    "source": "AWS Terrain Tiles (Mapzen) terrarium",
+    "license": "Open data, attribution required; composite incl. SRTM (NASA/USGS)",
+    "expires": "perpetual"
+  },
+  "attribution": "Terrain: AWS Terrain Tiles / SRTM",
+  "synthetic": false,
+  "source": {
+    "format": "esri-ascii-grid",
+    "width": 512,
+    "height": 443,
+    "bands": 1,
+    "nodata": -9999.0
+  },
+  "warnings": [],
+  "generatedAt": "2027-01-01T01:46:49Z",
+  "sha256": "ddea1be6057cc721f5c487815f7ac65245bc4a3ae24adbd243d00762e2f51435",
+  "sizeBytes": 993492
+}

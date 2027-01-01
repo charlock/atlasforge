@@ -1273,6 +1273,156 @@ function applyProperties(): void {
 }
 
 // ---------- 初始化 ----------
+// ---------- 离线工具（工具1 离线地图 / 工具2 纹理） ----------
+interface OfflinePackage {
+  id: string; name?: string; version?: string | null; file?: string | null;
+  sizeBytes?: number | null; sample?: boolean; attribution?: string;
+  minzoom?: number | null; maxzoom?: number | null;
+}
+interface TexturePackage {
+  id: string; kind?: string; format?: string; enabled: boolean;
+  tileCount?: number | null; encoding?: string | null; synthetic?: boolean;
+  tileUrlTemplate?: string | null; attribution?: string | null;
+  license?: { source?: string; expires?: string } | null;
+}
+interface OfflineJob {
+  id: string; type: string; status: string;
+  progress?: { stage?: string; percent?: number | null };
+  params?: { name?: string }; error?: { code?: string; message?: string } | null;
+  createdAt?: string;
+}
+
+async function refreshOfflinePackages(): Promise<void> {
+  const list = $("offline-package-list");
+  const texList = $("texture-package-list");
+  try {
+    const res = await client.request<{ data: OfflinePackage[]; source?: string }>(
+      "/api/v1/offline/packages");
+    const pkgs = res.data ?? [];
+    list.innerHTML = pkgs.length
+      ? pkgs.map((p) => `<li><strong>${escapeHtml(p.id)}</strong>` +
+        `${p.sample ? "（样例）" : ""} z${p.minzoom ?? "?"}–${p.maxzoom ?? "?"} ` +
+        `${p.sizeBytes ? `${(p.sizeBytes / 1048576).toFixed(2)} MB` : ""}` +
+        `<br><span class="note">${escapeHtml(p.attribution ?? "")}</span></li>`).join("")
+      : `<li class="note">无离线包（source=${escapeHtml(res.source ?? "none")}）</li>`;
+    setStatus(`离线包清单已刷新：${pkgs.length} 个（source=${res.source ?? "?"}）`);
+  } catch (error) {
+    list.innerHTML = `<li class="note">离线包清单失败：${escapeHtml(describeError(error))}</li>`;
+    setStatus(`离线包清单失败：${describeError(error)}`, true);
+  }
+  try {
+    const res = await client.request<{ data: TexturePackage[]; meta?: { source?: string; note?: string } }>(
+      "/api/v1/textures");
+    const pkgs = res.data ?? [];
+    texList.innerHTML = pkgs.length
+      ? pkgs.map((p) => `<li><label><input type="checkbox" data-texture-toggle="${escapeHtml(p.id)}" ${p.enabled ? "checked" : ""}> ` +
+        `<strong>${escapeHtml(p.id)}</strong></label> ${escapeHtml(p.kind ?? "")}` +
+        `${p.encoding ? `/${escapeHtml(p.encoding)}` : ""} ${escapeHtml(p.format ?? "")} ` +
+        `${p.tileCount ?? "?"} 片${p.synthetic ? "（合成样例）" : ""}` +
+        `<br><span class="note">${p.tileUrlTemplate ? "同源瓦片 /textures/…" : "无静态瓦片端点（mbtiles）"} · ` +
+        `${escapeHtml(p.license?.source ?? "")} · 到期 ${escapeHtml(p.license?.expires ?? "?")}</span></li>`).join("")
+      : `<li class="note">无纹理包（source=${escapeHtml(res.meta?.source ?? "none")}）</li>`;
+    texList.querySelectorAll<HTMLInputElement>("[data-texture-toggle]")
+      .forEach((box) => box.addEventListener("change", () => {
+        void toggleTexturePackage(box.dataset.textureToggle!, box.checked, box);
+      }));
+  } catch (error) {
+    texList.innerHTML = `<li class="note">纹理包清单失败：${escapeHtml(describeError(error))}</li>`;
+    setStatus(`纹理包清单失败：${describeError(error)}`, true);
+  }
+}
+
+async function toggleTexturePackage(
+  id: string, enabled: boolean, box: HTMLInputElement,
+): Promise<void> {
+  try {
+    const res = await client.request<{ data: TexturePackage & { stateNote?: string } }>(
+      `/api/v1/textures/${encodeURIComponent(id)}`,
+      { method: "PATCH", body: { enabled } });
+    setStatus(`纹理包 ${id} 已${res.data.enabled ? "启用" : "停用"}（${res.data.stateNote ?? "内存覆盖，重启重置"}）`);
+  } catch (error) {
+    box.checked = !enabled;
+    setStatus(`纹理包开关失败：${describeError(error)}`, true);
+  }
+}
+
+async function runOfflineEstimate(): Promise<void> {
+  const out = $("offline-estimate-result");
+  const bbox = ($("offline-bbox") as HTMLInputElement).value
+    .split(",").map((v) => Number(v.trim()));
+  const minZoom = Number(($("offline-minzoom") as HTMLInputElement).value);
+  const maxZoom = Number(($("offline-maxzoom") as HTMLInputElement).value);
+  out.textContent = "估算中（真实调 API → offline_map.py estimate）…";
+  try {
+    const res = await client.request<{
+      data: { gridTileCount?: number;
+        estimatedBytes?: { low: number; typical: number; high: number };
+        assumptions?: unknown };
+      withinQuota?: boolean; maxEstimatedBytes?: number;
+    }>("/api/v1/offline/estimate",
+      { method: "POST", body: { bbox, minZoom, maxZoom } });
+    const est = res.data;
+    const mb = (n?: number) => n === undefined ? "?" : `${(n / 1048576).toFixed(2)} MB`;
+    out.textContent =
+      `网格瓦片 ${est.gridTileCount ?? "?"} 片（精确）；体积区间 ` +
+      `${mb(est.estimatedBytes?.low)} – ${mb(est.estimatedBytes?.high)}` +
+      `（typical ${mb(est.estimatedBytes?.typical)}，假设未标定）；` +
+      `配额内：${res.withinQuota ? "是" : "否"}（上限 ${mb(res.maxEstimatedBytes)}）`;
+    setStatus("离线估算完成");
+  } catch (error) {
+    out.textContent = `估算失败：${describeError(error)}`;
+    setStatus(`离线估算失败：${describeError(error)}`, true);
+  }
+}
+
+async function refreshOfflineJobs(): Promise<void> {
+  const list = $("offline-job-list");
+  try {
+    const [offline, texture] = await Promise.all([
+      client.request<{ data: OfflineJob[] }>("/api/v1/offline/jobs"),
+      client.request<{ data: OfflineJob[] }>("/api/v1/textures/jobs"),
+    ]);
+    const jobs = [...(offline.data ?? []), ...(texture.data ?? [])]
+      .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
+    list.innerHTML = jobs.length
+      ? jobs.map((j) => `<li><button type="button" data-job-log="${escapeHtml(j.id)}" data-job-type="${escapeHtml(j.type)}">日志</button> ` +
+        `<strong>${escapeHtml(j.type)}</strong> ${escapeHtml(j.params?.name ?? "")} ` +
+        `${escapeHtml(j.status)}${j.progress?.stage ? `/${escapeHtml(j.progress.stage)}` : ""}` +
+        `${j.progress?.percent != null ? ` ${j.progress.percent}%` : ""}` +
+        `${j.error ? `<br><span class="note">${escapeHtml(j.error.code ?? "")} ${escapeHtml(j.error.message ?? "")}</span>` : ""}</li>`).join("")
+      : `<li class="note">暂无离线/纹理任务（本租户）</li>`;
+    list.querySelectorAll<HTMLButtonElement>("[data-job-log]")
+      .forEach((btn) => btn.addEventListener("click", () => {
+        void showOfflineJobLog(btn.dataset.jobType!, btn.dataset.jobLog!);
+      }));
+    setStatus(`任务列表已刷新：${jobs.length} 个`);
+  } catch (error) {
+    list.innerHTML = `<li class="note">任务列表失败：${escapeHtml(describeError(error))}</li>`;
+    setStatus(`任务列表失败：${describeError(error)}`, true);
+  }
+}
+
+async function showOfflineJobLog(type: string, id: string): Promise<void> {
+  const pre = $("offline-job-log");
+  pre.textContent = "日志加载中…";
+  try {
+    if (type === "texture") {
+      const res = await client.request<{ data: OfflineJob & { log?: string[] } }>(
+        `/api/v1/textures/jobs/${encodeURIComponent(id)}`);
+      pre.textContent = (res.data.log ?? []).join("\n") || "（无日志）";
+    } else {
+      const res = await client.request<{
+        data: { status: string; lines: Array<{ line?: string } | string> };
+      }>(`/api/v1/offline/jobs/${encodeURIComponent(id)}/log`);
+      pre.textContent = res.data.lines
+        .map((l) => typeof l === "string" ? l : l.line ?? "").join("\n") ||
+        `（无日志，状态 ${res.data.status}）`;
+    }
+  } catch (error) {
+    pre.textContent = `日志失败：${describeError(error)}`;
+  }
+}
+
 async function main(): Promise<void> {
   const styleUrl = "/basemap/style.json";
   const basemapStyle = await probeBasemap(styleUrl);
@@ -1346,6 +1496,7 @@ async function main(): Promise<void> {
     void refreshLayers(true);
     void refreshAssets();
     void refreshResTemplatesAndCategories(true);
+    void refreshOfflinePackages();
   });
   $("btn-clear-key").addEventListener("click", () => {
     keyInput.value = "";
@@ -1423,6 +1574,14 @@ async function main(): Promise<void> {
   ($("res-filter-category") as HTMLSelectElement)
     .addEventListener("change", () => void listResourcesFromFilter(true));
 
+  // 离线工具
+  $("btn-offline-refresh").addEventListener("click",
+    () => void refreshOfflinePackages());
+  $("btn-offline-estimate").addEventListener("click",
+    () => void runOfflineEstimate());
+  $("btn-offline-jobs").addEventListener("click",
+    () => void refreshOfflineJobs());
+
   $("btn-export").addEventListener("click", () => void exportLayer());
   ($("import-file") as HTMLInputElement).addEventListener("change", (event) => {
     const file = (event.target as HTMLInputElement).files?.[0];
@@ -1443,6 +1602,7 @@ async function main(): Promise<void> {
     await refreshLayers(true);
     await refreshAssets();
     await refreshResTemplatesAndCategories(true);
+    await refreshOfflinePackages();
   }
 }
 

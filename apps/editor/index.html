@@ -185,6 +185,28 @@
       <ul class="list" id="res-list" data-testid="res-list"></ul>
       <p class="note" id="res-note" data-testid="res-note">类别模板（酒店/景点/餐厅/停车等）注册后按字段建资源；资源在地图上按类别颜色/图标显示，点选看详情。</p>
     </section>
+    <section id="offline-section">
+      <h2>离线工具（离线地图 / 纹理包）</h2>
+      <div class="row">
+        <button id="btn-offline-refresh" data-testid="offline-refresh-btn" type="button">刷新包清单</button>
+        <button id="btn-offline-jobs" data-testid="offline-jobs-btn" type="button">任务列表</button>
+      </div>
+      <ul class="list" id="offline-package-list" data-testid="offline-package-list"></ul>
+      <div class="row">
+        <input type="text" id="offline-bbox" data-testid="offline-bbox-input" value="121.47,31.22,121.53,31.26" aria-label="bbox minLon,minLat,maxLon,maxLat" style="flex:1;min-width:0">
+      </div>
+      <div class="row">
+        <label>z <input type="number" id="offline-minzoom" data-testid="offline-minzoom-input" value="0" min="0" max="18" style="width:56px"></label>
+        <label>– <input type="number" id="offline-maxzoom" data-testid="offline-maxzoom-input" value="14" min="0" max="18" style="width:56px"></label>
+        <button id="btn-offline-estimate" data-testid="offline-estimate-btn" type="button" class="primary">估算瓦片/体积</button>
+      </div>
+      <div id="offline-estimate-result" data-testid="offline-estimate-result" class="note">估算为区间（假设明示、未标定），网格瓦片数为精确值。</div>
+      <ul class="list" id="offline-job-list" data-testid="offline-job-list"></ul>
+      <pre id="offline-job-log" data-testid="offline-job-log" style="max-height:160px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin:8px 0 0">任务日志：点任务列表中的任务查看。</pre>
+      <h2 style="margin-top:14px">纹理包（影像 / DEM / hillshade）</h2>
+      <ul class="list" id="texture-package-list" data-testid="texture-package-list"></ul>
+      <p class="note" id="offline-note" data-testid="offline-note">全部走真实 API（读 basemap:read/asset:read、写 asset:write，常驻 owner-editor key 直接可用）。容器内无 JDK/Planetiler，切包任务 build 步会真实失败明示；真切包在构建机跑 pipeline/offline_map.py。纹理开关为内存覆盖，重启重置。</p>
+    </section>
   </aside>
   <div id="map" aria-label="地图" data-testid="map"></div>
   <aside class="right">

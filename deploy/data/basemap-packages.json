@@ -1,1 +1,61 @@
-{"packages":[]}
+{
+  "packages": [
+    {
+      "id": "lujiazui-2027.01.01",
+      "name": "lujiazui",
+      "version": "2027.01.01",
+      "crs": "EPSG:4326",
+      "format": "pmtiles",
+      "file": "lujiazui-2027.01.01.pmtiles",
+      "style": "basemap/style.json",
+      "bounds": [
+        121.47,
+        31.22,
+        121.53,
+        31.26
+      ],
+      "center": [
+        121.5,
+        31.24
+      ],
+      "minZoom": 0,
+      "maxZoom": 14,
+      "bytes": 1978566,
+      "sha256": "a9f9eead2d892307a42b4ea16a34d4b85a60c5d928054ebb0fe218e904dd0bd2",
+      "attribution": "© OpenStreetMap contributors",
+      "license": "ODbL-1.0 (OpenStreetMap data); attribution required, share-alike applies to derived databases",
+      "source": "Geofabrik Shanghai extract (shanghai-latest.osm.pbf, 26,408,748 bytes, sha256 8c83682a53b7c40968eeb4013d37c37ef23d36433db12257a9ebb8043a3d300e, Geofabrik .md5 sidecar verified) cut with Planetiler v0.12.0 / Java 25 (cutPerformed=true, see pmtiles/lujiazui-2027.01.01.manifest.json); © OpenStreetMap contributors (ODbL), OpenMapTiles schema",
+      "generatedAt": "2027-01-01T01:44:06+00:00",
+      "publishedAt": "2027-01-01T01:46:43+00:00"
+    },
+    {
+      "id": "lujiazui-sample",
+      "name": "lujiazui-sample",
+      "version": "2026.12.31",
+      "crs": "EPSG:4326",
+      "format": "pmtiles",
+      "file": "lujiazui-sample.pmtiles",
+      "style": "basemap/style.json",
+      "bounds": [
+        121.4648438,
+        31.203405,
+        121.5307617,
+        31.25977
+      ],
+      "center": [
+        121.505,
+        31.2397
+      ],
+      "minZoom": 10,
+      "maxZoom": 14,
+      "bytes": 1549334,
+      "sha256": "b728e31dfe5ee7fe6b872d4613067738f9f1f2ac8d5e6be8fca8eb3fd22b79e0",
+      "attribution": "© OpenStreetMap contributors",
+      "license": "ODbL-1.0 (OpenStreetMap data); attribution required, share-alike applies to derived databases",
+      "source": "OpenFreeMap planet tileset (https://tiles.openfreemap.org/planet/20261227_080001_pt/{z}/{x}/{y}.pbf), build-time fetch; © OpenStreetMap contributors (ODbL), OpenMapTiles schema",
+      "sample": true,
+      "note": "Phase-0 sample around Lujiazui only (z10-z14, 16 tiles). Not a production basemap; cut real regional packages with pipeline/build-basemap.sh. Kept for rollback; the style now points at lujiazui-2027.01.01.",
+      "generatedAt": "2026-12-31T08:35:54+00:00"
+    }
+  ]
+}
