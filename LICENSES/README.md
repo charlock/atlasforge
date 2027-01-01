@@ -26,6 +26,13 @@
 | 3d-tiles-tools / py3dtiles | 3D Tiles 转换（第 3 期） | Apache-2.0 / BSD（以锁定版本为准） | 引入时复核并登记 |
 | gltf-transform / KTX-Software | glTF 压缩与纹理编码 | MIT / Apache-2.0（以锁定版本为准） | 引入时复核并登记 |
 | fontnik / 字体（如 Noto Sans CJK） | glyphs 生成与字体本体 | BSD-3-Clause（工具）/ SIL OFL 1.1（字体） | 字体随包附 OFL 原文；子集化须遵守 OFL 条款 |
+| @maplibre/maplibre-gl-compare 0.5.0 | 双图对比工具（懒加载） | ISC | 保留声明；2022 后停更，适配层隔离可替换 |
+| maplibre-gl-measures 0.0.21 | 测量工具（懒加载） | MIT | 保留声明；内含 @mapbox/mapbox-gl-draw（ISC）与 turf（MIT） |
+| @watergis/maplibre-gl-export 6.1.0 | 地图导出工具（懒加载） | MIT | 保留声明；依赖 jspdf/svg2pdf.js/html-to-image 均 MIT |
+| @watergis/maplibre-gl-legend 4.2.1 | 图例工具（懒加载） | MIT | 保留声明 |
+| maplibre-gl-temporal-control 1.2.0 | 时间轴工具（懒加载） | MIT | 保留声明；2024 后停更，适配层隔离可替换 |
+| terra-draw 1.42.1 + terra-draw-maplibre-gl-adapter 1.5.0 | 绘制编辑工具（懒加载） | MIT | 保留声明；marker 默认境外图已覆盖 data URI |
+| events 3.3.0 | compare 的 Node events 浏览器 polyfill | MIT | 保留声明 |
 | **OpenStreetMap 数据** | **底图与路网数据源** | **ODbL 1.0** | **见下节，署名不可省略** |
 | OpenMapTiles schema | 瓦片图层结构 | BSD-3-Clause（schema）/ CC-BY（文档，以上游为准） | 样例瓦片经 OpenFreeMap 瓦片集抓取，署名含 OpenMapTiles 与 OSM |
 

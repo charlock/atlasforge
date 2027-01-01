@@ -118,6 +118,14 @@ export interface AtlasEventMap {
   "topology:result": {
     operation: string; engine?: string; note?: string;
   };
+  // 交互工具插件（独立插拔，见 docs/PLUGINS.md）
+  "tool:state": {
+    id: string;
+    state: "registered" | "loading" | "enabled" | "disabled" | "error";
+    error?: string;
+  };
+  /** 工具内部事件（测量结果/绘制变更/对比滑动等，payload 由工具定义）。 */
+  "tool:event": { id: string; event: string; payload?: unknown };
 }
 
 export interface GeofenceEventPayload {

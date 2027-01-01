@@ -194,6 +194,98 @@ async function main(): Promise<void> {
   const state = await atlas.ready();
   log(`地图就绪：basemap=${state.basemap} worker=${state.worker}`);
 
+  // 交互工具插件（独立插拔）：逐个开关、全部停用、故障隔离演示
+  const toolsLogEl = document.getElementById("tools-log")!;
+  const toolsLog = (message: string) => {
+    toolsLogEl.textContent += `\n${message}`;
+    toolsLogEl.scrollTop = toolsLogEl.scrollHeight;
+    log(message);
+  };
+  const toolOptions: Record<string, Record<string, unknown>> = {
+    compare: { leftLabel: "当前底图", rightLabel: "对比底图（同源）" },
+    "layers-control": {
+      layers: [
+        { id: "atlas-area-fill", label: "核心区填充" },
+        { id: "atlas-area-line", label: "核心区边界" },
+        { id: "atlas-path-line", label: "陆家嘴环路" },
+      ],
+    },
+    legend: {
+      targets: {
+        "atlas-area-fill": "核心区",
+        "atlas-path-line": "环路",
+      },
+    },
+    temporal: {
+      interval: 1200,
+      frames: [
+        { title: "第 1 帧：核心区", layers: [
+          { id: "atlas-area-fill", type: "fill", source: "atlas-scene-objects",
+            paint: { "fill-opacity": 0.35 } },
+        ] },
+        { title: "第 2 帧：环路", layers: [
+          { id: "atlas-path-line", type: "line", source: "atlas-scene-objects",
+            paint: { "line-opacity": 1 } },
+        ] },
+        { title: "第 3 帧：全部", layers: [
+          { id: "atlas-area-fill", type: "fill", source: "atlas-scene-objects",
+            paint: { "fill-opacity": 0.35 } },
+          { id: "atlas-path-line", type: "line", source: "atlas-scene-objects",
+            paint: { "line-opacity": 1 } },
+        ] },
+      ],
+    },
+  };
+  const toolButtonsEl = document.getElementById("tool-buttons")!;
+  const toolButtons = new Map<string, HTMLButtonElement>();
+  for (const status of atlas.tools.list()) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.testid = `tool-${status.manifest.id}-btn`;
+    btn.dataset.toolId = status.manifest.id;
+    btn.textContent = status.manifest.name;
+    btn.title = `${status.manifest.description ?? ""}（${status.manifest.dependencies.join(", ")}）`;
+    btn.addEventListener("click", () => {
+      void (async () => {
+        btn.disabled = true;
+        const next = await atlas.tools.toggle(
+          status.manifest.id, toolOptions[status.manifest.id] ?? {});
+        btn.disabled = false;
+        toolsLog(`工具 ${next.manifest.name} -> ${next.state}` +
+          (next.error ? `（${next.error}）` : ""));
+      })();
+    });
+    toolButtons.set(status.manifest.id, btn);
+    toolButtonsEl.appendChild(btn);
+  }
+  atlas.on("tool:state", ({ id, state, error }) => {
+    const btn = toolButtons.get(id);
+    if (btn) btn.classList.toggle("active", state === "enabled");
+    toolsLog(`tool:state ${id}=${state}${error ? ` ${error}` : ""}`);
+  });
+  atlas.on("tool:event", ({ id, event, payload }) => {
+    toolsLog(`tool:event ${id}:${event} ${JSON.stringify(payload)?.slice(0, 160) ?? ""}`);
+  });
+  document.getElementById("btn-tools-off")!.addEventListener("click", () => {
+    atlas.tools.disableAll();
+    toolsLog("全部工具已停用，地图继续正常（可拖拽缩放验证）");
+  });
+  document.getElementById("btn-tool-fail")!.addEventListener("click", () => {
+    void (async () => {
+      if (!atlas.tools.get("fail-demo")) {
+        atlas.tools.register({
+          manifest: {
+            id: "fail-demo", name: "故障模拟", version: "0.0.0",
+            dependencies: [], origin: "builtin",
+          },
+          load: async () => { throw new Error("模拟 chunk 加载失败"); },
+        });
+      }
+      const status = await atlas.tools.enable("fail-demo");
+      toolsLog(`故障模拟 -> ${status.state}（${status.error ?? ""}），其余工具与地图不受影响`);
+    })();
+  });
+
   // 第 3 期三维演示：2D/3D 切换 + 3D Tiles 样例 + glTF Scene 模型
   const p3LogEl = document.getElementById("p3-log")!;
   const p3Log = (message: string) => {

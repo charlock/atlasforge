@@ -49,6 +49,8 @@ const result = await build({
     "@atlasforge/web": join(here, "../../packages/web/src/index.ts"),
     "maplibre-gl": dirname(require.resolve("maplibre-gl/package.json")),
     "cesium": dirname(require.resolve("cesium/package.json")),
+    // maplibre-gl-compare 依赖 Node events，浏览器用 polyfill 同源打包
+    "events": require.resolve("events/events.js"),
   },
   logLevel: "info",
   metafile: true,

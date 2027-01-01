@@ -93,6 +93,8 @@ import {
 import type {
   AtlasCesiumView, CesiumPluginOptions, LoadedTilesetInfo,
 } from "./cesium-view.js";
+import { BUILTIN_TOOLS, ToolRegistry } from "./tools/index.js";
+import type { ToolContext } from "./tools/registry.js";
 import {
   aggregateRenderLayerIds,
   aggregateSourceId,
@@ -130,6 +132,12 @@ export interface AtlasMapOptions {
   cesium?: CesiumPluginOptions;
   /** 2D/3D 视图切换回调（core 事件表无此类型，业务经此感知）。 */
   onViewModeChange?: (mode: AtlasViewMode) => void;
+  /**
+   * 交互工具插件按插件独立开关（独立插拔，见 docs/PLUGINS.md）：
+   * { compare: true, measures: {…options}, export: false }；
+   * true/对象=构造后自动启用，false/缺省=只注册不启用（零加载）。
+   */
+  tools?: Record<string, boolean | Record<string, unknown>>;
 }
 
 /** 视图模式：2d=MapLibre，3d=Cesium 真三维。 */
@@ -288,6 +296,11 @@ const EMPTY_STYLE: StyleSpecification = {
 export class AtlasMap {
   /** 底层 MapLibre 实例（逃生舱；业务优先用本类 API 与事件）。 */
   readonly map: MapLibreMap;
+  /**
+   * 交互工具插件注册表（独立插拔）：register/unregister/enable/
+   * disable/toggle/list，单插件故障隔离，见 docs/PLUGINS.md。
+   */
+  readonly tools: ToolRegistry;
   private readonly bus: EventBus;
   private readonly options: AtlasMapOptions;
   private readonly containerEl: HTMLElement;
@@ -391,6 +404,39 @@ export class AtlasMap {
     });
     this.map.addControl(new maplibregl.NavigationControl(), "top-right");
     this.map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+
+    // 交互工具插件：只注册定义（零加载），按配置自动启用者才拉 chunk
+    this.tools = new ToolRegistry(
+      (id, toolOptions): ToolContext => ({
+        map: this.map,
+        container: this.containerEl,
+        style: this.options.style,
+        options: toolOptions,
+        emit: (event, payload) => {
+          void this.bus.emit("tool:event", { id, event, payload });
+        },
+        createMap: (container, opts) => this.createSecondMap(container, opts),
+      }),
+      (status) => {
+        void this.bus.emit("tool:state", {
+          id: status.manifest.id,
+          state: status.state,
+          ...(status.error ? { error: status.error } : {}),
+        });
+        if (status.state === "error") {
+          this.reportError({
+            kind: "other",
+            message: `工具插件 ${status.manifest.name} 加载失败已隔离降级：${status.error ?? ""}`,
+            degraded: true,
+          });
+        }
+      },
+    );
+    for (const definition of BUILTIN_TOOLS) this.tools.register(definition);
+    for (const [id, config] of Object.entries(options.tools ?? {})) {
+      if (config === false) continue;
+      void this.tools.enable(id, config === true ? {} : config);
+    }
 
     this.map.on("load", () => {
       if (this.degradation.basemap === "loading") this.degradation.basemap = "ok";
@@ -640,9 +686,34 @@ export class AtlasMap {
     void this.bus.emit("selection:change", { selectedIds: this.getSelection() });
   }
 
+  /** 同源第二地图（对比/鹰眼工具用）：复用样式绝对化与鉴权注入。 */
+  private createSecondMap(
+    container: HTMLElement,
+    opts: { style?: string | object; interactive?: boolean; zoomOffset?: number } = {},
+  ): MapLibreMap {
+    const style = opts.style ?? this.options.style;
+    const styleBase = typeof style === "string"
+      ? new URL(style, window.location.href).href
+      : window.location.href;
+    const center = this.map.getCenter();
+    return new maplibregl.Map({
+      container,
+      style: style as string | StyleSpecification,
+      transformStyle: (_previous, next) => absolutizeStyleUrls(next, styleBase),
+      center: [center.lng, center.lat],
+      zoom: Math.max(0, this.map.getZoom() - (opts.zoomOffset ?? 0)),
+      bearing: this.map.getBearing(),
+      pitch: this.map.getPitch(),
+      interactive: opts.interactive ?? true,
+      attributionControl: false,
+      transformRequest: (url: string) => this.transformRequest(url),
+    });
+  }
+
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.tools.disableAll();
     this.clearBoxEl();
     this.stopAllStreams();
     this.pauseTrack();

@@ -12,6 +12,7 @@ export type {
   TrackPosition,
 } from "@atlasforge/core";
 export { AtlasClient, EventBus, NotImplementedError } from "@atlasforge/core";
+export * from "./tools/index.js";
 export * from "./layer.js";
 export * from "./phase2.js";
 export * from "./raster.js";

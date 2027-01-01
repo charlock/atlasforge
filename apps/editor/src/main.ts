@@ -1457,6 +1457,64 @@ async function main(): Promise<void> {
 
   const state = await atlas.ready();
   ensureEditLayers();
+
+  // 交互工具插件（独立插拔）：测量/导出/图层控制/Terra 绘制
+  const toolsLogEl = $("tools-log");
+  const toolsLog = (message: string) => {
+    toolsLogEl.textContent = message;
+    setStatus(message);
+  };
+  const toolToggle = (btnId: string, toolId: string,
+    options: Record<string, unknown> = {}) => {
+    const btn = $(btnId) as HTMLButtonElement;
+    btn.addEventListener("click", () => {
+      void (async () => {
+        btn.disabled = true;
+        const status = await atlas.tools.toggle(toolId, options);
+        btn.disabled = false;
+        btn.classList.toggle("active", status.state === "enabled");
+        toolsLog(`工具 ${status.manifest.name} -> ${status.state}` +
+          (status.error ? `（${status.error}）` : ""));
+      })();
+    });
+  };
+  toolToggle("btn-tool-measures", "measures");
+  toolToggle("btn-tool-export", "export", { filename: "atlasforge-editor" });
+  toolToggle("btn-tool-layers", "layers-control", {
+    layers: [
+      { id: "editor-fill", label: "要素面" },
+      { id: "editor-line", label: "要素线" },
+      { id: "editor-circle", label: "要素点" },
+    ],
+  });
+  toolToggle("btn-tool-draw", "draw");
+  atlas.on("tool:event", ({ id, event, payload }) => {
+    if (id !== "draw" || event !== "draw:finish") return;
+    const data = payload as {
+      id: string;
+      features: { id: string; geometry: GeoJSONGeometry;
+        properties?: Record<string, unknown> }[];
+    };
+    const feature = data.features.find((f) => String(f.id) === String(data.id));
+    if (!feature) return;
+    if (!currentLayer) {
+      toolsLog("Terra 绘制完成但未选择图层：未转入编辑态，请先选图层再绘制");
+      return;
+    }
+    const kind = currentLayer.geometryType ?? "mixed";
+    const geomKind = geometryKind(feature.geometry);
+    if (kind !== "mixed" && kind !== geomKind) {
+      toolsLog(`Terra 要素类型 ${geomKind} 与图层类型 ${kind} 不符，未转入`);
+      return;
+    }
+    const { mode: _mode, ...props } = feature.properties ?? {};
+    addFeature(feature.geometry, props);
+    const drawApi = atlas.tools.api<{
+      removeFeatures: (ids: string[]) => void;
+    }>("draw");
+    drawApi?.removeFeatures([data.id]);
+    toolsLog("Terra 绘制已转入当前图层编辑态（未保存，点「保存到服务器」落库）");
+  });
   atlas.map.on("styledata", () => {
     if (!atlas.map.getSource(EDIT_SOURCE)) {
       ensureEditLayers();

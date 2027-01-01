@@ -226,6 +226,17 @@
       </div>
       <p class="note">线/面：点击逐个落点，双击或「完成绘制」收尾。选中要素后拖动红色顶点改形（点要素可直接拖动）。撤销/重做为会话内操作栈。</p>
     </section>
+    <section id="tools-section">
+      <h2>交互工具插件（独立插拔）</h2>
+      <div class="row">
+        <button id="btn-tool-measures" data-testid="tool-measures-btn" type="button">测量</button>
+        <button id="btn-tool-export" data-testid="tool-export-btn" type="button">地图导出</button>
+        <button id="btn-tool-layers" data-testid="tool-layers-control-btn" type="button">图层控制</button>
+        <button id="btn-tool-draw" data-testid="tool-draw-btn" type="button">Terra 绘制</button>
+      </div>
+      <p class="note">每工具独立 chunk、单独开关，停用清理无残留。Terra 绘制完成自动转入当前图层编辑态（未保存，点「保存到服务器」落库）；未选图层时明示不落库。原自研绘制保留可用。</p>
+      <div id="tools-log" data-testid="tools-log" class="note">工具日志：点上方按钮启用/停用。</div>
+    </section>
     <section>
       <h2>要素</h2>
       <ul class="list" id="feature-list" data-testid="feature-list"></ul>
