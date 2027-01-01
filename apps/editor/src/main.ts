@@ -850,10 +850,11 @@ async function saveFeatures(): Promise<void> {
     for (const ref of deletedRefs) {
       await client.deleteFeature(layerId, ref.serverId, ref.version);
     }
-    setStatus(`保存成功：新建 ${toCreate.length}、修改 ${toUpdate.length}、删除 ${deletedRefs.length}`);
     await reloadFeatures();
     savedAwaitingPublish = true;
     await refreshLayers();
+    // 状态栏最后写保存结果，不被刷新图层的提示覆盖
+    setStatus(`保存成功：新建 ${toCreate.length}、修改 ${toUpdate.length}、删除 ${deletedRefs.length}。下一步可以发布这一版。`);
     updateNextBar();
   } catch (error) {
     setStatus(`保存失败（修改还保留在本页，可重试）：${describeError(error)}`, true);
@@ -888,9 +889,11 @@ async function publish(): Promise<void> {
     // 值覆盖同一字段并重渲染清单，双保险）。
     layer.currentSnapshotVersion = snap.version;
     savedAwaitingPublish = false;
-    setStatus(`已发布版本 v${snap.version}（${snap.featureCount ?? "?"} 个内容）`);
     await refreshSnapshots();
     await refreshLayers();
+    setDrawMode("select");
+    setStatus(`已发布版本 v${snap.version}（${snap.featureCount ?? "?"} 个内容）`);
+    updateNextBar();
   } catch (error) {
     setStatus(`发布失败：${describeError(error)}`, true);
   }
