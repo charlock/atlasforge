@@ -27,6 +27,7 @@ npm run build      # 本目录：esbuild 打包到 dist/（含 MapLibre CSS 与 
   `dist/3d/`（canonical 资产在 `deploy/data/3dtiles|models`，
   `pipeline/make_sample_3d.py` 生成），全部同源、零境外请求。
   黄山 quantized-mesh 真地形同源 /terrain/huangshan/（「真地形飞黄山」
-  见真实起伏，DEM 范围外椭球、加载失败降级明示）、无影像底图纯色地表。
+  见真实起伏，DEM 范围外椭球、加载失败降级明示）、无卫星影像底图
+  （纯色地表 + hillshade 叠加 + 顶点法线光照，固定西北光）。
 
 底图数据 © OpenStreetMap contributors（ODbL）。

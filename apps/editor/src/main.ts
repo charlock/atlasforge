@@ -744,7 +744,9 @@ async function saveFeatures(): Promise<void> {
 }
 
 // ---------- 快照 / 聚合 / 资产 / 导入导出 ----------
-async function refreshSnapshots(): Promise<void> {
+async function refreshSnapshots(
+  preserveRetentionResult = false,
+): Promise<void> {
   if (!currentLayer) { snapshots = []; renderSnapshotList(); return; }
   try {
     snapshots = await client.listSnapshots(currentLayer.id);
@@ -753,7 +755,9 @@ async function refreshSnapshots(): Promise<void> {
     setStatus(`快照清单加载失败：${describeError(error)}`, true);
   }
   renderSnapshotList();
-  void refreshRetention();
+  // 等保留策略/审计刷新完成（execute 后审计列表须同步出现新记录），
+  // 不再 fire-and-forget；结果文案是否保留由调用方决定。
+  await refreshRetention(preserveRetentionResult);
 }
 
 async function publish(): Promise<void> {
@@ -838,9 +842,19 @@ function renderRetentionAudits(audits: RetentionAudit[]): void {
     : `<li class="note" style="cursor:default">暂无回收审计记录</li>`;
 }
 
-async function refreshRetention(): Promise<void> {
+/**
+ * 最近一次回收预览/执行的结果文案。refreshRetention 默认用策略说明
+ * 覆盖 retention-result，dry-run/execute 后必须保留结果文案（候选/
+ * 已回收清单），只同步刷新审计列表——故结果文案单独存这里，
+ * preserveResult 时回填。切图层/保存策略/手动刷新时清除。
+ */
+let retentionResultText: string | null = null;
+
+async function refreshRetention(preserveResult = false): Promise<void> {
   const out = $("retention-result");
+  if (!preserveResult) retentionResultText = null;
   if (!currentLayer) {
+    retentionResultText = null;
     out.textContent = "先选择图层，再查看保留策略与回收审计。";
     renderRetentionAudits([]);
     return;
@@ -851,23 +865,35 @@ async function refreshRetention(): Promise<void> {
       currentSnapshotVersion: number | null; recentAudits: RetentionAudit[];
     } }>(`/api/v1/layers/${encodeURIComponent(currentLayer.id)}/snapshot-retention`);
     const policy = res.data.policy;
-    ($("retention-keep-latest") as HTMLInputElement).value =
-      policy.keepLatest === null ? "" : String(policy.keepLatest);
-    ($("retention-max-age-days") as HTMLInputElement).value =
-      policy.maxAgeDays === null ? "" : String(policy.maxAgeDays);
-    ($("retention-protect-rollback") as HTMLInputElement).checked =
-      policy.protectRollbackTarget;
-    ($("retention-protected-versions") as HTMLInputElement).value =
-      (policy.protectedVersions ?? []).join(",");
-    out.textContent = policy.configured
-      ? `当前策略：保留最近 ${policy.keepLatest ?? "不限"} 个、${policy.maxAgeDays ?? "不限"} 天内` +
-        `（两项都填时须同时超出才回收）；回滚目标${policy.protectRollbackTarget ? "保护" : "不保护"}` +
-        `；钉住版本 ${(policy.protectedVersions ?? []).join("、") || "无"}` +
-        `；当前发布版 v${res.data.currentSnapshotVersion ?? "无"} 永远保护。`
-      : "尚未配置保留策略：不回收任何快照。填写数量/天数后保存策略，再预览回收。";
+    if (!preserveResult) {
+      // preserveResult（预览/执行后）不回填表单：用户可能正用未保存
+      // 的表单策略预览，回填会把刚填的值冲掉。
+      ($("retention-keep-latest") as HTMLInputElement).value =
+        policy.keepLatest === null ? "" : String(policy.keepLatest);
+      ($("retention-max-age-days") as HTMLInputElement).value =
+        policy.maxAgeDays === null ? "" : String(policy.maxAgeDays);
+      ($("retention-protect-rollback") as HTMLInputElement).checked =
+        policy.protectRollbackTarget;
+      ($("retention-protected-versions") as HTMLInputElement).value =
+        (policy.protectedVersions ?? []).join(",");
+    }
+    out.textContent = preserveResult && retentionResultText
+      ? retentionResultText
+      : policy.configured
+        ? `当前策略：保留最近 ${policy.keepLatest ?? "不限"} 个、${policy.maxAgeDays ?? "不限"} 天内` +
+          `（两项都填时须同时超出才回收）；回滚目标${policy.protectRollbackTarget ? "保护" : "不保护"}` +
+          `；钉住版本 ${(policy.protectedVersions ?? []).join("、") || "无"}` +
+          `；当前发布版 v${res.data.currentSnapshotVersion ?? "无"} 永远保护。`
+        : "尚未配置保留策略：不回收任何快照。填写数量/天数后保存策略，再预览回收。";
     renderRetentionAudits(res.data.recentAudits ?? []);
   } catch (error) {
-    out.textContent = `保留策略加载失败：${describeError(error)}`;
+    // 刷新失败也保留预览/执行结果文案，失败原因走状态栏明示。
+    if (preserveResult && retentionResultText) {
+      out.textContent = retentionResultText;
+      setStatus(`保留策略/审计刷新失败：${describeError(error)}`, true);
+    } else {
+      out.textContent = `保留策略加载失败：${describeError(error)}`;
+    }
   }
 }
 
@@ -908,13 +934,19 @@ async function runRetention(dryRun: boolean): Promise<void> {
         `${dryRun ? "候选" : "已回收"} v${c.version}（${reasonText(c.reasons)}）`),
       ...d.kept.map((c) => `保留 v${c.version}（${reasonText(c.reasons)}）`),
     ];
-    out.textContent = lines.join("；");
+    retentionResultText = lines.join("；");
+    out.textContent = retentionResultText;
     setStatus(dryRun
       ? `回收预览完成：候选 ${d.candidates.length} 个（未删除）`
       : `回收完成：已回收 ${d.deletedCount} 个快照`);
-    if (!dryRun) await refreshSnapshots();
-    else await refreshRetention();
+    // 两条路径都同步刷新审计列表且保留结果文案：dry-run 直接刷新
+    // 保留区；execute 先刷新快照清单（已回收版本消失）再连带刷新
+    // 保留区/审计。旧实现 dry-run 结果被策略说明覆盖、execute 审计
+    // 靠 fire-and-forget 不保证更新。
+    if (!dryRun) await refreshSnapshots(true);
+    else await refreshRetention(true);
   } catch (error) {
+    retentionResultText = null;
     out.textContent = `${dryRun ? "回收预览" : "执行回收"}失败：${describeError(error)}`;
     setStatus(`${dryRun ? "回收预览" : "执行回收"}失败：${describeError(error)}`, true);
   }

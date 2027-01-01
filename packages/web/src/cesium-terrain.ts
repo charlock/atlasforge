@@ -92,6 +92,44 @@ export function quantizedMeshTerrainState(
   };
 }
 
+export interface FixedLightOptions {
+  /** 光照参考中心 [lng, lat]（方位/高度角以此地 ENU 为准）。 */
+  center: LngLat;
+  /** 太阳方位角（度，北=0 顺时针）；缺省 315（西北，与 hillshade 一致）。 */
+  azimuthDeg?: number;
+  /** 太阳高度角（度）；缺省 45。 */
+  altitudeDeg?: number;
+}
+
+/**
+ * 固定方向光的 ECEF 方向（光线传播方向，Cesium DirectionalLight
+ * .direction 口径：指向场景、与「指向太阳」相反）。默认 Cesium 用
+ * SunLight 按真实时钟，夜间打开真地形会全黑、起伏不可见；演示/
+ * 截图场景传 fixedLight 得到与 hillshade 同方位的确定性明暗。
+ * 返回单位向量 [x, y, z]（ECEF）。
+ */
+export function fixedLightDirectionEcef(
+  options: FixedLightOptions,
+): [number, number, number] {
+  const azimuth = ((options.azimuthDeg ?? 315) * Math.PI) / 180;
+  const altitude = ((options.altitudeDeg ?? 45) * Math.PI) / 180;
+  // 指向太阳的 ENU 向量
+  const east = Math.sin(azimuth) * Math.cos(altitude);
+  const north = Math.cos(azimuth) * Math.cos(altitude);
+  const up = Math.sin(altitude);
+  const lng = (options.center[0] * Math.PI) / 180;
+  const lat = (options.center[1] * Math.PI) / 180;
+  const slat = Math.sin(lat), clat = Math.cos(lat);
+  const slng = Math.sin(lng), clng = Math.cos(lng);
+  const toSun: [number, number, number] = [
+    east * -slng + north * -slat * clng + up * clat * clng,
+    east * clng + north * -slat * slng + up * clat * slng,
+    north * clat + up * slat,
+  ];
+  // DirectionalLight.direction 是光线传播方向 = -指向太阳
+  return [-toSun[0], -toSun[1], -toSun[2]];
+}
+
 /** 相机中心是否落在真实高程范围内；椭球/未知范围一律 false。 */
 export function terrainCoversPoint(
   state: CesiumTerrainState, lngLat: LngLat,

@@ -119,6 +119,25 @@ docker compose up -d --no-build
 底图包、字体/图标、demo 产物随 `deploy/data/` 与前端构建产物一并拷贝。
 离线包不得包含生产密钥：`.env` 在目标机现场生成。
 
+## 同步/拷贝后权限固化（防 nginx 403）
+
+根因：构建机 umask/ACL 使产物落盘为文件 `0660`、目录 `2770`，
+`rsync -a`/`scp`/打包解压原样保留；容器内 nginx worker 不是文件
+属组用户，读不到静态文件 → demo/editor/底图/纹理/地形 403
+（VPS 实测，见 docs/DEPLOY-VPS.md「rsync 后权限固化」）。rsync 时
+带 `--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r` 预防，且每次同步后无条件
+兜底（幂等）：
+
+```bash
+# 在部署根目录（app/ 与 data/ 的父目录；单机 Compose 则对应
+# 仓根 apps/ 与 deploy/data/）
+chmod -R a+rX apps/*/dist
+chmod -R a+rX data/basemap data/textures data/terrain
+```
+
+只放开 other 读/目录进入，不放开写；**不要**对 `.env`（600）、
+PostGIS/RustFS 数据目录执行。
+
 > 注意：`ghcr.io/maplibre/martin:latest` 尚未锁版本。首次在目标机验证通过后，
 > 把 tag 钉到实测版本并记录，避免上游更新静默改变行为。
 

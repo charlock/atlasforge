@@ -8,6 +8,13 @@ Input : deploy/data/textures/huangshan-dem (terrarium PNG tiles + manifest
 Output: deploy/data/terrain/<name>/layer.json + {z}/{x}/{y}.terrain
         (quantized-mesh-1.0, EPSG:4326 geographic tiling, TMS y) +
         manifest.json recording provenance, licence and the limits below.
+        Each tile carries the octvertexnormals extension (id 1, ECEF
+        per-vertex normals from the height grid gradient) so Cesium
+        globe.enableLighting shades real relief; without vertex normals
+        Cesium renders the globe unlit and relief is invisible on a
+        plain base colour. layer.json declares the extension, so tiles
+        and layer.json must be deployed together (old tiles without the
+        extension bytes would misparse if only layer.json is updated).
 
 Honesty notes (also written into manifest.json and the demo UI):
 - Elevations inside the DEM bbox are the real decoded SRTM-derived values.
@@ -224,6 +231,55 @@ def zigzag_delta_encode(values):
     return out
 
 
+def oct_encode_normal(nx: float, ny: float, nz: float) -> bytes:
+    """Oct-encode a unit ECEF normal to 2 bytes, matching Cesium
+    AttributeCompression.octEncode (SNorm range 255)."""
+    denom = abs(nx) + abs(ny) + abs(nz) or 1.0
+    px, py = nx / denom, ny / denom
+    if nz < 0:
+        px, py = ((1.0 - abs(py)) * (1.0 if px >= 0 else -1.0),
+                  (1.0 - abs(px)) * (1.0 if py >= 0 else -1.0))
+
+    def to_snorm(v: float) -> int:
+        return max(0, min(255, round((max(-1.0, min(1.0, v)) * 0.5 + 0.5)
+                                     * 255)))
+
+    return bytes((to_snorm(px), to_snorm(py)))
+
+
+def grid_vertex_normals(lngs, lats, heights, grid: int) -> list:
+    """Per-vertex ECEF normals (grid order) from central-difference
+    height gradients in local ENU, rotated to ECEF. Edge vertices use
+    one-sided differences (neighbour tile recomputes its own edge, so
+    seams may shade very slightly differently; heights still match)."""
+    normals = []
+    dlng = lngs[1] - lngs[0] if grid > 1 else 0.0
+    dlat = lats[1] - lats[0] if grid > 1 else 0.0
+    for r in range(grid):
+        lat = math.radians(lats[r])
+        dx_m = math.radians(dlng) * A * math.cos(lat)
+        dy_m = math.radians(dlat) * A
+        for c in range(grid):
+            c0, c1 = max(c - 1, 0), min(c + 1, grid - 1)
+            r0, r1 = max(r - 1, 0), min(r + 1, grid - 1)
+            dhdx = ((heights[r * grid + c1] - heights[r * grid + c0])
+                    / ((c1 - c0) * dx_m)) if dx_m and c1 > c0 else 0.0
+            dhdy = ((heights[r1 * grid + c] - heights[r0 * grid + c])
+                    / ((r1 - r0) * dy_m)) if dy_m and r1 > r0 else 0.0
+            # ENU normal of the height surface, then ENU -> ECEF basis.
+            inv = 1.0 / math.sqrt(dhdx * dhdx + dhdy * dhdy + 1.0)
+            ne, nn, nu = -dhdx * inv, -dhdy * inv, inv
+            lng = math.radians(lngs[c])
+            slat, clat = math.sin(lat), math.cos(lat)
+            slng, clng = math.sin(lng), math.cos(lng)
+            normals.append((
+                ne * -slng + nn * -slat * clng + nu * clat * clng,
+                ne * clng + nn * -slat * slng + nu * clat * slng,
+                nn * clat + nu * slat,
+            ))
+    return normals
+
+
 def tile_rectangle(level: int, x: int, y_tms: int):
     width = 180.0 / (2 ** level)
     west = -180.0 + x * width
@@ -273,12 +329,13 @@ def build_tile(dem: TerrariumDem, level: int, x: int, y_tms: int,
             triangles.append((a, e, d))
     # Reorder vertices by first use so high-water-mark index encoding is
     # valid (every new index equals the current high-water mark).
-    remap, ordered = {}, []
+    remap, ordered, ordered_grid_idx = {}, [], []
     for tri in triangles:
         for idx in tri:
             if idx not in remap:
                 remap[idx] = len(ordered)
                 ordered.append(vertices[idx])
+                ordered_grid_idx.append(idx)
     indices = [remap[idx] for tri in triangles for idx in tri]
     # Edge index order Cesium expects: west S->N, south E->W, east N->S,
     # north W->E.
@@ -323,6 +380,15 @@ def build_tile(dem: TerrariumDem, level: int, x: int, y_tms: int,
     for edge in (west_idx, south_idx, east_idx, north_idx):
         out += struct.pack("<I", len(edge))
         out += struct.pack(f"<{len(edge)}{fmt}", *edge)
+    # octvertexnormals extension (id 1): 2 bytes per vertex in the same
+    # reordered vertex order as the index buffer. Cesium only reads it
+    # when layer.json declares the extension and the provider was
+    # created with requestVertexNormals: true.
+    grid_normals = grid_vertex_normals(lngs, lats, heights, grid)
+    payload = b"".join(oct_encode_normal(*grid_normals[idx])
+                        for idx in ordered_grid_idx)
+    out += struct.pack("<BI", 1, len(payload))
+    out += payload
     return bytes(out)
 
 
@@ -369,9 +435,24 @@ def decode_terrain(data: bytes) -> dict:
         pos += 4
         edges.append(list(struct.unpack_from(f"<{count}{fmt}", data, pos)))
         pos += count * bytes_per_index
-    if pos != len(data):
+    # Extensions: 1-byte id + uint32 length + payload (little-endian for
+    # octvertexnormals, matching Cesium's littleEndianExtensionSize).
+    extensions = {}
+    while pos < len(data):
+        if pos + 5 > len(data):
+            raise TerrainError(f"truncated extension header at {pos}")
+        ext_id, ext_len = struct.unpack_from("<BI", data, pos)
+        pos += 5
+        if pos + ext_len > len(data):
+            raise TerrainError(
+                f"extension {ext_id} overruns tile: {ext_len} bytes")
+        extensions[ext_id] = data[pos:pos + ext_len]
+        pos += ext_len
+    oct_normals = extensions.get(1)
+    if oct_normals is not None and len(oct_normals) != vertex_count * 2:
         raise TerrainError(
-            f"trailing bytes: parsed {pos} of {len(data)}")
+            f"octvertexnormals payload {len(oct_normals)} bytes, "
+            f"expected {vertex_count * 2}")
     heights = [min_h + (max_h - min_h) * h / 32767
                for h in components[2]]
     return {
@@ -384,6 +465,8 @@ def decode_terrain(data: bytes) -> dict:
         "indices": indices,
         "westIndices": edges[0], "southIndices": edges[1],
         "eastIndices": edges[2], "northIndices": edges[3],
+        "extensions": extensions,
+        "octVertexNormals": oct_normals,
     }
 
 
@@ -472,6 +555,10 @@ def generate(*, source_dir: Path, manifest_path: Path, out_dir: Path,
             "scheme": "tms",
             "projection": "EPSG:4326",
             "tiles": ["{z}/{x}/{y}.terrain"],
+            # Cesium only requests/reads vertex normals when declared
+            # here; tiles carry the matching extension bytes, so deploy
+            # layer.json and .terrain tiles together.
+            "extensions": ["octvertexnormals"],
             "bounds": extent,
             "available": available,
             "attribution": attribution,
@@ -493,6 +580,8 @@ def generate(*, source_dir: Path, manifest_path: Path, out_dir: Path,
             "featherDeg": feather_deg,
             "maxLevel": max_level,
             "gridVerticesPerSide": grid,
+            "vertexNormals": "octvertexnormals (ECEF, from height-grid "
+                             "gradient; enables Cesium globe lighting)",
             "tileCount": tile_count,
             "tilesByLevel": tiles_by_level,
             "terrainBytes": total_bytes,
@@ -565,6 +654,13 @@ def verify(out_dir: Path) -> dict:
             errors.append(f"{level}/{x}/{y}: index out of range")
         if max(tile["u"]) > 32767 or max(tile["v"]) > 32767:
             errors.append(f"{level}/{x}/{y}: u/v out of quantized range")
+        # layer.json/tiles consistency: declaring octvertexnormals while
+        # serving old tiles without the extension misparses in Cesium.
+        declares_normals = "octvertexnormals" in (layer.get("extensions")
+                                                  or [])
+        if declares_normals and tile["octVertexNormals"] is None:
+            errors.append(f"{level}/{x}/{y}: layer.json declares "
+                          "octvertexnormals but tile lacks the extension")
     return {"ok": not errors, "errors": errors, "tilesChecked": checked,
             "maxHeightM": max_height if checked else None,
             "attribution": layer.get("attribution")}

@@ -21,6 +21,7 @@
   "featherDeg": 0.006,
   "maxLevel": 14,
   "gridVerticesPerSide": 65,
+  "vertexNormals": "octvertexnormals (ECEF, from height-grid gradient; enables Cesium globe lighting)",
   "tileCount": 156,
   "tilesByLevel": {
     "0": 2,
@@ -39,7 +40,7 @@
     "13": 30,
     "14": 90
   },
-  "terrainBytes": 11720904,
+  "terrainBytes": 13039884,
   "observedElevationMinM": 285.0,
   "observedElevationMaxM": 1817.36,
   "attribution": "Terrain: AWS Terrain Tiles / SRTM",
@@ -54,7 +55,7 @@
   "sourceManifestSha256": "0a1ae8901b9424e9359d90e594ac2d5291132bd5944270aa745f04e9ffbd2699",
   "sourceEncoding": "terrarium",
   "sourceZoom": 13,
-  "generatedAt": "2027-01-01T05:53:24Z",
+  "generatedAt": "2027-01-01T06:12:55Z",
   "warnings": [
     "Elevations inside demBbox are decoded terrarium values (SRTM-derived). Terrarium z13 samples ~16.5 m at this latitude but the SRTM source is ~30 m; effective resolution is ~30 m and the mesh does not add detail beyond the source.",
     "Outside demBbox heights feather to the ellipsoid over 0.006 degrees (edge-clamped, smoothstep); the apron is a visual transition, not measured terrain. Beyond it height is 0 (ellipsoid).",

@@ -154,7 +154,7 @@
         <button id="btn-fly-3d" data-testid="fly-3d-btn" type="button">三维飞到陆家嘴</button>
         <button id="btn-fly-terrain-3d" data-testid="fly-terrain-3d-btn" type="button">真地形飞黄山</button>
       </div>
-      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">Cesium 懒加载独立 chunk、同源静态资源、零境外请求、无 ion token；地形为黄山 quantized-mesh 真地形（同源 /terrain/huangshan/，由 terrarium DEM 反解生成，Terrain: AWS Terrain Tiles / SRTM，SRTM 约 30m 分辨率），真实高程仅在黄山 DEM 范围内，范围外羽化过渡至椭球（陆家嘴即椭球高程），加载失败降级椭球并在日志明示；无影像底图（纯色地表）。Scene 标注/路径/区域/glTF 模型与 2D 共用同一份对象，切换不丢；3D Tiles 为陆家嘴地标体块样例（近似坐标/真实高度量级，示意几何）。</p>
+      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">Cesium 懒加载独立 chunk、同源静态资源、零境外请求、无 ion token；地形为黄山 quantized-mesh 真地形（同源 /terrain/huangshan/，由 terrarium DEM 反解生成，Terrain: AWS Terrain Tiles / SRTM，SRTM 约 30m 分辨率），真实高程仅在黄山 DEM 范围内，范围外羽化过渡至椭球（陆家嘴即椭球高程），加载失败降级椭球并在日志明示；无卫星影像底图（纯色地表 + 同源 hillshade 阴影叠加 + 顶点法线光照呈现起伏明暗，固定西北光避免夜间全黑）。Scene 标注/路径/区域/glTF 模型与 2D 共用同一份对象，切换不丢；3D Tiles 为陆家嘴地标体块样例（近似坐标/真实高度量级，示意几何）。</p>
       <div id="p3-log" data-testid="p3-log" style="max-height:120px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">三维日志：点「切换到 3D」懒加载 Cesium。</div>
     </section>
     <section id="texture-section">

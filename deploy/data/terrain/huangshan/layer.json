@@ -9,6 +9,9 @@
   "tiles": [
     "{z}/{x}/{y}.terrain"
   ],
+  "extensions": [
+    "octvertexnormals"
+  ],
   "bounds": [
     118.119,
     30.06309396443886,

@@ -17,6 +17,7 @@ import {
 } from "../dist/cesium-scene.js";
 import {
   ellipsoidTerrainState,
+  fixedLightDirectionEcef,
   isWithinTerrainBounds,
   normalizeTerrainUrl,
   quantizedMeshTerrainState,
@@ -169,4 +170,25 @@ test("地形范围判断：黄山内 true、陆家嘴 false、椭球恒 false", 
   assert.equal(terrainCoversPoint(state, [121.5005, 31.2365]), false);
   assert.equal(
     terrainCoversPoint(ellipsoidTerrainState(), [118.169, 30.107]), false);
+});
+
+test("固定光方向：单位向量、向下照（与当地 up 反向分量 = -sin 高度角）", () => {
+  const center = [118.169, 30.107];
+  const dir = fixedLightDirectionEcef({ center });
+  const mag = Math.hypot(...dir);
+  assert.ok(Math.abs(mag - 1) < 1e-12, `mag=${mag}`);
+  const lng = center[0] * Math.PI / 180, lat = center[1] * Math.PI / 180;
+  const up = [Math.cos(lat) * Math.cos(lng), Math.cos(lat) * Math.sin(lng),
+    Math.sin(lat)];
+  const dotUp = dir[0] * up[0] + dir[1] * up[1] + dir[2] * up[2];
+  // 缺省高度角 45°：光线传播方向与 up 点积 = -sin45（自上而下照）
+  assert.ok(Math.abs(dotUp + Math.SQRT1_2) < 1e-12, `dotUp=${dotUp}`);
+  // 方位 315（西北来光）：指向太阳的水平分量朝西北，即光线朝东南，
+  // 与当地 east/north 点积分别为 +0.5 / -0.5（高度角 45 时）
+  const east = [-Math.sin(lng), Math.cos(lng), 0];
+  const north = [-Math.sin(lat) * Math.cos(lng),
+    -Math.sin(lat) * Math.sin(lng), Math.cos(lat)];
+  const dot = (v) => dir[0] * v[0] + dir[1] * v[1] + dir[2] * v[2];
+  assert.ok(Math.abs(dot(east) - 0.5) < 1e-12, `east=${dot(east)}`);
+  assert.ok(Math.abs(dot(north) + 0.5) < 1e-12, `north=${dot(north)}`);
 });

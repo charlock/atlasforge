@@ -109,6 +109,13 @@ python3 pipeline/make_terrain.py --verify-only
   开 gzip，文件存未压缩 `.terrain`）。
 - `.terrain` 已 gitignore；`layer.json`/`manifest.json` 入仓。
   部署须同步生成数据（§4），或在 VPS 上跑生成脚本。
+- 顶点法线：每瓦片带 octvertexnormals 扩展（id 1，ECEF 法线由
+  高程网格梯度算），`layer.json` 以 `extensions` 声明；SDK 开
+  `globe.enableLighting` + `requestVertexNormals: true` 做地形
+  明暗——无此扩展时 Cesium 不做光照、纯色地表上起伏不可见
+  （2027-01-01 实测缺陷）。**`layer.json` 与全部 `.terrain`
+  须同批同步**：只更新 layer.json 而瓦片是旧包（无扩展字节）
+  会在 Cesium 侧错位解析；旧 layer.json + 新瓦片则只是不读法线。
 - 分辨率口径：terrarium z13 瓦片采样约 16.5m，level 14 网格
   间距约 16.5m，但底层 SRTM 约 30m，有效分辨率约 30m，网格
   不产生超出源数据的细节。观测高程约 285.0–1817.36m（SRTM
@@ -132,9 +139,12 @@ python3 pipeline/make_terrain.py --verify-only
   不假装真地形。`getTerrainState()` 返回
   `terrain: "quantized-mesh" | "ellipsoid"`、url、bounds、credit、note。
 - demo：Cesium 配置传同源 `/terrain/huangshan/` + DEM bounds +
-  SRTM credit；「真地形飞黄山」按钮切 3D、确认地形状态、飞
-  `[118.169, 30.107]`（range 14000m、俯仰 -38°）见真实起伏；
-  陆家嘴在 DEM 范围外，日志明示椭球高程。
+  SRTM credit，并叠同源 hillshade 影像（DEM bbox 内、z10–13、
+  alpha 0.65，范围外透明不请求）与固定西北光（方位 315°/高度
+  45°，与 hillshade 一致，避免 SunLight 夜间全黑）；「真地形飞
+  黄山」按钮切 3D、确认地形状态、飞 `[118.169, 30.107]`
+  （range 10000m、俯仰 -25°，见地平线与山体剪影）见真实起伏
+  明暗；陆家嘴在 DEM 范围外，日志明示椭球高程。
 
 ## 4. 部署需同步的数据文件与命令
 
@@ -154,8 +164,14 @@ rsync -av deploy/data/textures/huangshan-dem-mbtiles.mbtiles \
 # 3) 地形数据：本地生成后同步（或在 VPS app 目录跑生成脚本后
 #    把 deploy/data/terrain/huangshan 同步到 data/terrain/）
 python3 pipeline/make_terrain.py --force
-rsync -av --delete deploy/data/terrain/huangshan/ \
+rsync -av --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+  deploy/data/terrain/huangshan/ \
   vps318:/data/atlasforge/data/terrain/huangshan/
+# 同步后权限兜底（构建机 0660/2770 直同步致 nginx 403，见
+# docs/DEPLOY-VPS.md「rsync 后权限固化」）：
+#   ssh vps318 'chmod -R a+rX /data/atlasforge/data/terrain \
+#     /data/atlasforge/data/basemap /data/atlasforge/data/textures \
+#     /data/atlasforge/app/apps/*/dist'
 
 # 4) 重创受影响容器（新 entrypoint/挂载/nginx 配置/API 环境）
 cd /data/atlasforge/app

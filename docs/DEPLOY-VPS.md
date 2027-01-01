@@ -70,3 +70,32 @@ basemap-packages.json/basemap/style.json/textures/），新包以临时名
 （`docker compose build api`，含 python3 + pipeline 离线工具 CLI）。
 后续可在 VPS 生成只读 Deploy Key 加到私仓后改为 `git pull` 更新；
 数据目录 `data/` 与 `.env` 不受代码更新影响。
+
+### rsync 后权限固化（必做，防 nginx 403）
+
+根因：构建机 umask/ACL 使产物落盘为文件 `0660`、目录 `2770`
+（setgid + 组内可写、other 无任何权限），`rsync -a` 原样保留权限；
+容器内 nginx worker / node 不是文件属组用户，读不到静态文件 →
+demo/editor/底图/纹理/地形整片 403（2027-01-01 实测，运维手动
+`chmod` 后恢复）。`--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r` 是同步时
+预防，但只要有一次漏带、或改走 `scp`/打包解压/手动拷贝，权限就
+会再坏，故每次同步后无条件执行兜底固化（幂等，可重复跑）：
+
+```bash
+cd /data/atlasforge
+# 前端构建产物（demo/editor/landing 的 dist，nginx 静态供给）
+chmod -R a+rX app/apps/*/dist
+# 数据目录中 nginx/Martin 只读供给的部分
+chmod -R a+rX data/basemap data/textures data/terrain
+# 同步后抽查（任一 403 即权限未固化成功，先查权限再查配置）
+curl -sI http://127.0.0.1:18087/ | head -1
+curl -sI http://127.0.0.1:18087/editor/ | head -1
+curl -sI http://127.0.0.1:18087/terrain/huangshan/layer.json | head -1
+```
+
+注意：`a+rX` 只给 other 加读（目录加进入），不放开写；**不要**
+对 `app/deploy/.env`（600 密钥）、`data/postgis/`、`data/rustfs/`
+执行——那三处不是静态供给，权限放开即密钥/数据泄露。地形包
+更新时 `layer.json` 与全部 `.terrain` 瓦片须同批同步（法线扩展
+声明与瓦片字节须一致，见 pipeline/make_terrain.py），同步后同样
+跑上面 `data/terrain` 的 chmod。

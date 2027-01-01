@@ -12,7 +12,13 @@
  *   CesiumTerrainProvider + scene.setTerrain 真加载，DEM 范围外为
  *   椭球高程并明示；未传或加载失败降级 EllipsoidTerrainProvider，
  *   不假装有真实高程。影像缺省无底图（纯色地表，明示），业务可传
- *   同源 UrlTemplate 影像瓦片模板。Ion token 显式清空，杜绝境外请求。
+ *   同源 UrlTemplate 影像瓦片模板（如 DEM hillshade 叠加增强明暗，
+ *   以 imageryRectangle/Level 限定范围、范围外透明不请求）。
+ *   地表光照默认开（globe.enableLighting + requestVertexNormals）：
+ *   无顶点法线时 Cesium 不做地形明暗、纯色地表上起伏不可见；
+ *   quantized-mesh 包须带 octvertexnormals 扩展（layer.json 声明），
+ *   旧包无扩展时 Cesium 自动不请求法线、不报错，仅无光照明暗。
+ *   Ion token 显式清空，杜绝境外请求。
  * - Scene 对象经 cesium-scene.ts 描述符渲染为 Entity，与 2D 共用
  *   同一份 Scene JSON；3D Tiles 经 load3DTiles(url) 加载同源 tileset。
  */
@@ -31,10 +37,12 @@ import {
 } from "./cesium-scene.js";
 import {
   ellipsoidTerrainState,
+  fixedLightDirectionEcef,
   normalizeTerrainUrl,
   quantizedMeshTerrainState,
   type CesiumTerrainLoadOptions,
   type CesiumTerrainState,
+  type FixedLightOptions,
 } from "./cesium-terrain.js";
 
 type CesiumModule = typeof CesiumTypes;
@@ -51,6 +59,26 @@ export interface CesiumPluginOptions
    */
   imageryUrlTemplate?: string | null;
   imageryCredit?: string;
+  /**
+   * 影像覆盖范围 [west, south, east, north]（度）；范围外不请求
+   * 瓦片、保持透明（hillshade 等局部叠加必传，避免全球 404）。
+   */
+  imageryRectangle?: [number, number, number, number] | null;
+  imageryMinimumLevel?: number;
+  imageryMaximumLevel?: number;
+  /** 影像图层不透明度 0–1；缺省 1（hillshade 叠加建议 0.55–0.7）。 */
+  imageryAlpha?: number;
+  /**
+   * 地表光照（globe.enableLighting）；缺省 true。真地形靠顶点法线
+   * 明暗呈现起伏，关掉后纯色地表上起伏基本不可见。
+   */
+  enableLighting?: boolean;
+  /**
+   * 固定方向光（方位/高度角以 center 为准）；缺省 null = Cesium
+   * SunLight 按真实时钟（夜间地形全黑）。演示/截图传固定光得到
+   * 确定性明暗，方位与 hillshade 一致时叠加效果最自然。
+   */
+  fixedLight?: FixedLightOptions | null;
   /** 地表纯色（无影像时）；缺省 #dfe7dd。 */
   globeBaseColor?: string;
   /** 垂直夸张（地形/3D Tiles 高度倍率）；缺省 1。 */
@@ -129,7 +157,13 @@ export class AtlasCesiumView {
           new Cesium.UrlTemplateImageryProvider({
             url: options.imageryUrlTemplate,
             credit: options.imageryCredit,
-          }))
+            rectangle: options.imageryRectangle
+              ? Cesium.Rectangle.fromDegrees(...options.imageryRectangle)
+              : undefined,
+            minimumLevel: options.imageryMinimumLevel,
+            maximumLevel: options.imageryMaximumLevel,
+          }),
+          { alpha: options.imageryAlpha ?? 1 })
       : false;
     const viewer = new Cesium.Viewer(container, {
       animation: false,
@@ -148,6 +182,17 @@ export class AtlasCesiumView {
     const scene = viewer.scene;
     scene.globe.baseColor = Cesium.Color.fromCssColorString(
       options.globeBaseColor ?? "#dfe7dd");
+    // 地表光照：真地形起伏靠顶点法线明暗呈现（quantized-mesh
+    // octvertexnormals 扩展 + requestVertexNormals，见 setTerrainUrl）；
+    // 不开则纯色地表一片平坦、肉眼不见起伏。固定光避免夜间 SunLight
+    // 把地形打黑（演示/截图确定性明暗）。
+    scene.globe.enableLighting = options.enableLighting ?? true;
+    if (options.fixedLight) {
+      const [x, y, z] = fixedLightDirectionEcef(options.fixedLight);
+      scene.light = new Cesium.DirectionalLight({
+        direction: new Cesium.Cartesian3(x, y, z),
+      });
+    }
     scene.globe.showGroundAtmosphere = false;
     if (scene.skyAtmosphere) scene.skyAtmosphere.show = false;
     if (scene.skyBox) scene.skyBox.show = false;
@@ -195,7 +240,10 @@ export class AtlasCesiumView {
     const providerPromise = this.Cesium.CesiumTerrainProvider.fromUrl(
       normalized, {
         credit: options.terrainCredit,
-        requestVertexNormals: false,
+        // 顶点法线供 globe.enableLighting 做地形明暗；layer.json 未
+        // 声明 octvertexnormals 扩展的旧包 Cesium 自动不请求、不报错
+        // （仅无光照明暗，hillshade 叠加/山体剪影仍可见）。
+        requestVertexNormals: true,
         requestWaterMask: false,
         requestMetadata: false,
       });

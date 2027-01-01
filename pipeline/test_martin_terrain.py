@@ -105,6 +105,10 @@ class TerrainGenerateTest(unittest.TestCase):
             layer = json.loads((out / "layer.json").read_text())
             self.assertEqual(layer["format"], "quantized-mesh-1.0")
             self.assertEqual(layer["scheme"], "tms")
+            # Vertex normals declared so Cesium enableLighting can shade
+            # relief; every tile must carry the extension bytes.
+            self.assertEqual(layer["extensions"], ["octvertexnormals"])
+            self.assertIn("octvertexnormals", manifest["vertexNormals"])
             self.assertEqual(layer["available"][0],
                              [{"startX": 0, "startY": 0,
                                "endX": 1, "endY": 0}])
@@ -116,6 +120,22 @@ class TerrainGenerateTest(unittest.TestCase):
             self.assertEqual(len(root["westIndices"]), 17)
             self.assertTrue(all(0 <= i < root["vertexCount"]
                                 for i in root["indices"]))
+            # Oct normals present, 2 bytes per vertex (ECEF up rotates
+            # across a hemisphere root tile, so values legitimately vary).
+            self.assertEqual(len(root["octVertexNormals"]),
+                             root["vertexCount"] * 2)
+            # A Huangshan tile at the deepest generated level has real
+            # relief, so its normals must actually vary (not all up).
+            deep = sorted(out.glob("12/*/*.terrain"))
+            self.assertTrue(deep)
+            varied = False
+            for path in deep:
+                tile = terrain.decode_terrain(path.read_bytes())
+                pairs = {tile["octVertexNormals"][i:i + 2]
+                         for i in range(0, len(tile["octVertexNormals"]), 2)}
+                if len(pairs) > 20:
+                    varied = True
+            self.assertTrue(varied, "Huangshan normals do not vary")
 
     def test_height_outside_dem_is_zero_and_feather_between(self):
         manifest = json.loads(DEM_MANIFEST.read_text())
@@ -130,6 +150,31 @@ class TerrainGenerateTest(unittest.TestCase):
         edge = dem.height(min_lng, 30.107, 0.006)
         self.assertGreater(apron, 0)
         self.assertLess(apron, edge)
+
+    def test_oct_normal_roundtrip_matches_cesium_decode(self):
+        # Cesium octDecodeInRange(x, y, 255): SNorm -> fold -> normalize.
+        import math
+
+        def decode(pair):
+            x = pair[0] / 255 * 2 - 1
+            y = pair[1] / 255 * 2 - 1
+            z = 1 - (abs(x) + abs(y))
+            if z < 0:
+                x, y = ((1 - abs(y)) * (1 if x >= 0 else -1),
+                        (1 - abs(x)) * (1 if y >= 0 else -1))
+            norm = math.sqrt(x * x + y * y + z * z)
+            return x / norm, y / norm, z / norm
+
+        # Geodetic up at Huangshan + a tilted slope normal.
+        lng, lat = math.radians(118.169), math.radians(30.107)
+        up = (math.cos(lat) * math.cos(lng), math.cos(lat) * math.sin(lng),
+              math.sin(lat))
+        for vec in (up, (0.2, -0.3, 0.9327379053088177), (-0.6, 0.1, -0.7937)):
+            norm = math.sqrt(sum(v * v for v in vec))
+            unit = tuple(v / norm for v in vec)
+            back = decode(terrain.oct_encode_normal(*unit))
+            dot = sum(a * b for a, b in zip(unit, back))
+            self.assertGreater(dot, 0.999, f"{unit} -> {back}")
 
     def test_generate_refuses_missing_licence(self):
         with tempfile.TemporaryDirectory() as tmp:

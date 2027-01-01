@@ -156,6 +156,20 @@ async function main(): Promise<void> {
       terrainUrl: "/terrain/huangshan/",
       terrainBounds: [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
       terrainCredit: "Terrain: AWS Terrain Tiles / SRTM",
+      // hillshade 同源叠加增强起伏明暗（与顶点法线光照双保险）：
+      // 限定 DEM bbox + z10–13，范围外不请求、保持透明；alpha 0.65
+      // 让纯色地表与阴影灰度混合。无影像底图口径不变（非卫星影像）。
+      imageryUrlTemplate:
+        "/textures/huangshan-dem-hillshade/{z}/{x}/{y}.png?v=20270102",
+      imageryRectangle:
+        [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
+      imageryMinimumLevel: 10,
+      imageryMaximumLevel: 13,
+      imageryAlpha: 0.65,
+      imageryCredit: "Hillshade: AWS Terrain Tiles / SRTM",
+      // 固定西北光（与 hillshade 方位 315°/高度 45° 一致）：避免
+      // SunLight 按真实时钟夜间把真地形打黑、起伏不可见。
+      fixedLight: { center: [118.169, 30.107], azimuthDeg: 315, altitudeDeg: 45 },
     },
     onViewModeChange: (mode) => log(`视图切换：${mode}`),
     onError: (error) => {
@@ -361,9 +375,11 @@ async function main(): Promise<void> {
           terrainCredit: "Terrain: AWS Terrain Tiles / SRTM",
         });
         p3Log(state.note);
-        atlas.getCesiumView()?.flyToCenter([118.169, 30.107], 14000, -38);
+        // 低俯仰 -25° 见地平线与山体剪影（-38°/14000m 时地面填满
+        // 画面、无剪影）；range 10000m 覆盖 DEM bbox 约 8.7km 宽。
+        atlas.getCesiumView()?.flyToCenter([118.169, 30.107], 10000, -25);
         p3Log(state.terrain === "quantized-mesh"
-          ? "三维相机飞到黄山（range 14000m，俯仰 -38°），应见真实起伏（DEM 高程约 285–1817m，SRTM 约 30m 分辨率）"
+          ? "三维相机飞到黄山（range 10000m，俯仰 -25°），应见真实起伏明暗与山体剪影（顶点法线光照 + hillshade 叠加；DEM 高程约 285–1817m，SRTM 约 30m 分辨率）"
           : "地形已降级椭球，飞到黄山位置但无真实起伏（见上方降级原因）");
       } catch (error) {
         p3Log(`真地形飞行失败：${error instanceof Error ? error.message : String(error)}`);
