@@ -180,5 +180,6 @@ CREATE TABLE offline_jobs (
   CLI estimate 一例。其余 API 测试未跑（本模块未接线，不影响既有面）。
 
 未验证：全国/省级大包切包耗时与内存、Planetiler 辅助源在主人网络
-直连下载、登录态全路径（整合批次以临时 key 验证，见 OFFLINE-TOOLS）、Martin 对新发布包的热加载
-（publish 后可能需重启/重载 Martin，CLI 已在 note 明示）。
+直连下载、登录态全路径（整合批次以临时 key 验证，见 OFFLINE-TOOLS）、Martin 对新发布包的热加载已由容器内监督进程实现（原子 rename 后
+原地 reload、无需重启容器，见 docs/MARTIN-TERRAIN.md），真实容器
+实测留部署批次。

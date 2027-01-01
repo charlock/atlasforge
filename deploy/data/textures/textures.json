@@ -64,7 +64,38 @@
       "enabled": true,
       "publishedAt": "2027-01-01T01:46:54Z",
       "manifest": "huangshan-dem-hillshade.manifest.json"
+    },
+    {
+      "name": "huangshan-dem-mbtiles",
+      "kind": "dem",
+      "crs": "EPSG:4326",
+      "format": "mbtiles",
+      "file": "huangshan-dem-mbtiles.mbtiles",
+      "bbox": [
+        118.125,
+        30.06909396443886,
+        118.212890625,
+        30.145139954429094
+      ],
+      "minzoom": 10,
+      "maxzoom": 13,
+      "tileCount": 7,
+      "encoding": "terrarium",
+      "license": {
+        "source": "AWS Terrain Tiles (Mapzen) terrarium",
+        "license": "Open data, attribution required; composite incl. SRTM (NASA/USGS)",
+        "expires": "perpetual"
+      },
+      "attribution": "Terrain: AWS Terrain Tiles / SRTM",
+      "synthetic": false,
+      "sha256": "420881a6e9620b75ba09eb19d08796b157767802609307c0c7f1837aadcf7b78",
+      "sizeBytes": 1015808,
+      "warnings": [],
+      "id": "huangshan-dem-mbtiles",
+      "enabled": true,
+      "publishedAt": "2027-01-01T05:49:44Z",
+      "manifest": "huangshan-dem-mbtiles.manifest.json"
     }
   ],
-  "updatedAt": "2027-01-01T01:46:54Z"
+  "updatedAt": "2027-01-01T05:49:44Z"
 }

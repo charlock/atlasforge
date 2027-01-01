@@ -39,8 +39,13 @@ await atlas.setViewMode("2d");     // 相机回写 MapLibre
 - `load3DTiles(url) -> {url, boundingSphereRadiusMeters}` /
   `remove3DTiles(url)`：加载/移除 3D Tiles（同源 tileset.json）。
 - `setTerrain(enabled, exaggeration?) -> TerrainState`：
-  当前无 DEM 数据供给，三维恒为椭球地形；enabled 只控制垂直夸张，
-  返回状态明示口径，不假装有真实高程。
+  enabled 只控制垂直夸张，返回状态明示当前地形口径。
+- 真地形：构造选项 `cesium: { terrainUrl, terrainBounds,
+  terrainCredit }`（同源 quantized-mesh 目录/layer.json）或运行时
+  `setCesiumTerrain({...})` 真加载（CesiumTerrainProvider +
+  scene.setTerrain）；真实高程仅在 terrainBounds 内，范围外椭球；
+  未配置/加载失败降级椭球并在状态 note 明示，不假装有真实高程。
+  `getTerrainState()` 返回 terrain/url/bounds/credit/note。
 - `getCesiumView()`：底层视图（`viewer` 逃生舱、`flyToCenter`、
   `setSceneObjects`、`load3DTiles` 等）。
 
@@ -73,5 +78,6 @@ scale（倍率）直接透传三维渲染。glTF 模型约定：原点地面中�
 ### 降级明示
 
 - 无影像底图时为纯色椭球地表（`imageryUrlTemplate` 可传同源影像）；
-- 无 DEM 时椭球地形，垂直夸张只作用于 3D Tiles/模型高度呈现；
+- 未配置 terrainUrl 或加载失败时椭球地形明示降级；真地形范围外
+  为椭球高程，垂直夸张作用于地形/3D Tiles/模型高度呈现；
 - Cesium 加载失败保持 2D 并明示，不白屏不假报三维可用。

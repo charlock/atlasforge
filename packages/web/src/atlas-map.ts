@@ -9,10 +9,12 @@
  * 围栏渲染与 SSE 事件订阅、轨迹真实采样渲染（gap 断开不插值）与
  * 回放（按采样时刻推进）、富资源类别注册/分类图层/筛选/点选详情。
  * 第 3 期：CesiumJS 真三维懒加载（loadCesiumPlugin，独立 chunk、
- * 同源静态资源、椭球地形/无影像明示降级）、2D/3D 切换与相机同步、
+ * 同源静态资源、无影像明示降级）、2D/3D 切换与相机同步、
  * Scene 四类对象双引擎共用、3D Tiles 加载（load3DTiles）。
- * DEM 真地形数据未供给：setTerrain 只控制垂直夸张并明示椭球地形，
- * 不假装有真实高程。
+ * 真地形：cesium.terrainUrl 配置同源 quantized-mesh 后真加载
+ * （setCesiumTerrain 可运行时切换）；未配置/加载失败降级椭球并
+ * 明示，DEM 范围外为椭球高程，不假装全球真实高程。
+ * setTerrain 只控制垂直夸张。
  *
  * 降级契约（设计第 10 章错误恢复）：
  * - 底图样式加载失败：自动切空样式继续渲染对象层，onError + map:error
@@ -93,6 +95,13 @@ import {
 import type {
   AtlasCesiumView, CesiumPluginOptions, LoadedTilesetInfo,
 } from "./cesium-view.js";
+import {
+  normalizeTerrainUrl,
+  type CesiumTerrainKind,
+  type CesiumTerrainLoadOptions,
+  type CesiumTerrainState,
+  type TerrainBounds,
+} from "./cesium-terrain.js";
 import { BUILTIN_TOOLS, ToolRegistry } from "./tools/index.js";
 import type { ToolContext } from "./tools/registry.js";
 import {
@@ -146,8 +155,17 @@ export type AtlasViewMode = "2d" | "3d";
 export interface TerrainState {
   enabled: boolean;
   exaggeration: number;
-  /** 当前地形口径：无 DEM 数据供给时恒为椭球地形，明示不冒充。 */
-  terrain: "ellipsoid";
+  /**
+   * 当前三维地形口径：quantized-mesh = 同源真地形已加载（真实高程
+   * 仅在 bounds 内，范围外椭球）；ellipsoid = 未配置/加载失败降级，
+   * 无真实高程，明示不冒充。
+   */
+  terrain: CesiumTerrainKind;
+  /** 真地形服务目录 URL；椭球降级为 null。 */
+  url: string | null;
+  /** DEM 真实高程范围；未知/椭球为 null。 */
+  bounds: TerrainBounds | null;
+  credit: string | null;
   note: string;
 }
 
@@ -338,7 +356,8 @@ export class AtlasMap {
   private viewMode: AtlasViewMode = "2d";
   private terrainState: TerrainState = {
     enabled: false, exaggeration: 1, terrain: "ellipsoid",
-    note: "未启用地形夸张；三维为椭球地形，无 DEM 高程数据",
+    url: null, bounds: null, credit: null,
+    note: "未启用地形夸张；三维地形未加载（配置 cesium.terrainUrl 后真加载 quantized-mesh）",
   };
   private readyPromise: Promise<DegradationState>;
   private resolveReady!: (state: DegradationState) => void;
@@ -1818,18 +1837,21 @@ export class AtlasMap {
   }
 
   /**
-   * 地形开关：当前无 DEM 数据供给，三维恒为椭球地形；enabled 只
-   * 控制垂直夸张（作用于 3D Tiles/模型高度呈现），返回状态明示
-   * 口径，不假装有真实高程。DEM 供给后在此接 terrainProvider。
+   * 地形夸张开关：enabled 只控制垂直夸张（作用于真地形/3D Tiles/
+   * 模型高度呈现）；地形本身经 cesium.terrainUrl 或 setCesiumTerrain
+   * 真加载。返回状态明示当前口径，不假装有真实高程。
    */
   setTerrain(enabled: boolean, exaggeration = 1): TerrainState {
+    const kindNote = this.terrainState.terrain === "quantized-mesh"
+      ? "真地形（quantized-mesh，DEM 范围外椭球）"
+      : "椭球地形（无真实高程，明示）";
     this.terrainState = {
+      ...this.terrainState,
       enabled,
       exaggeration: enabled ? exaggeration : 1,
-      terrain: "ellipsoid",
       note: enabled
-        ? `垂直夸张 ${exaggeration}× 已应用；地形为椭球（无 DEM 高程数据，明示）`
-        : "地形夸张关闭；三维为椭球地形，无 DEM 高程数据",
+        ? `垂直夸张 ${exaggeration}× 已应用；三维为${kindNote}`
+        : `地形夸张关闭；三维为${kindNote}`,
     };
     this.cesiumView?.setVerticalExaggeration(this.terrainState.exaggeration);
     return { ...this.terrainState };
@@ -1837,6 +1859,39 @@ export class AtlasMap {
 
   getTerrainState(): TerrainState {
     return { ...this.terrainState };
+  }
+
+  /**
+   * 真加载/切换 Cesium quantized-mesh 地形（同源 layer.json）。
+   * 插件未加载时先懒加载（需 cesium.baseUrl 已配置）；terrainUrl
+   * 为 null 切回椭球。加载失败降级椭球并在 note/onError 明示，
+   * 不抛错。真实高程仅在 terrainBounds 内，范围外椭球。
+   */
+  async setCesiumTerrain(
+    options: CesiumTerrainLoadOptions,
+  ): Promise<TerrainState> {
+    const view = await this.loadCesiumPlugin({ ...options });
+    const wanted = normalizeTerrainUrl(options.terrainUrl);
+    const current = view.getTerrainState();
+    const state = current.kind === "quantized-mesh" && current.url === wanted
+      ? current
+      : await view.setTerrainUrl(options.terrainUrl, {
+          terrainBounds: options.terrainBounds,
+          terrainCredit: options.terrainCredit,
+        });
+    this.syncTerrainState(state);
+    return { ...this.terrainState };
+  }
+
+  private syncTerrainState(state: CesiumTerrainState): void {
+    this.terrainState = {
+      ...this.terrainState,
+      terrain: state.kind,
+      url: state.url,
+      bounds: state.bounds,
+      credit: state.credit,
+      note: state.note,
+    };
   }
 
   /**
@@ -1886,6 +1941,7 @@ export class AtlasMap {
         },
       });
       this.cesiumView = view;
+      this.syncTerrainState(view.getTerrainState());
       const result = view.setSceneObjects(this.getSceneObjects());
       for (const skipped of result.skipped) {
         this.reportError({

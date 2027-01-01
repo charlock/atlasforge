@@ -41,12 +41,15 @@ scope 并重签 key；拆分前不发新 scope，避免主人 key 失效。
   稀疏包缺片/MapLibre 地形邻片请求回退瓦片而非 404：包 id 以 `dem` 结尾
   回 terrarium 高程 0 瓦片（透明片会解码成 -32768m 深坑），影像/
   hillshade 回全透明瓦片；登记/清单 JSON 缺失仍 404。
-  API 清单对 png-dir 包给 `tileUrlTemplate`，MBTiles 包给 `null` + `tileNote`
-  明示（暂无 MBTiles 读瓦片端点）。demo 地形/hillshade/影像开关与编辑器
+  API 清单对 png-dir 包给同源 `/textures/` 模板，MBTiles 包给 Martin
+  模板 `<MARTIN_PUBLIC_URL>/<file-stem>/{z}/{x}/{y}`（textures 为 Martin
+  mbtiles 路径，监督进程热加载，见 docs/MARTIN-TERRAIN.md）。demo 地形/hillshade/影像开关与编辑器
   「离线工具」区均走真实 API/同源瓦片，失败明示。
-- 离线底图供给不变：PMTiles 放 `deploy/data/pmtiles/`，Martin 只读供给
+- 离线底图供给：PMTiles 放 `deploy/data/pmtiles/`、MBTiles 放
+  `deploy/data/mbtiles/`，Martin 只读供给
   `/martin/<包id>/{z}/{x}/{y}`，登记 `deploy/data/basemap-packages.json`；
-  发布新包后需重启/重载 Martin 才可见（CLI note 明示）。
+  发布（临时名+原子 rename）后监督进程原地 reload Martin，无需重启
+  容器（CLI note 明示，见 docs/MARTIN-TERRAIN.md）。
 
 ## 容器能力边界（真实失败，不假成功）
 
@@ -60,7 +63,7 @@ API 镜像（`services/api/Dockerfile`，构建上下文为仓根）已补 `pyth
   `MISSING_TOOL` 带安装指引；publish 步写 `deploy-data`（只读挂载）会失败
   明示。真切包与发布在构建机跑 CLI（Planetiler v0.12 需 **Java 25+**，
   旧版 21+；`pipeline/build-basemap.sh` 口径已同步），产物同步到 VPS
-  数据目录后重启 Martin。
+  数据目录后由监督进程热加载（原子 rename，无需重启容器）。
 - 任务工作目录在容器 `/tmp`（`OFFLINE_WORK_DIR`/`TEXTURE_WORK_DIR`），
   任务记录默认内存（设 `OFFLINE_JOB_STORE_PATH` 落文件；重启时
   queued/running 标 `INTERRUPTED_BY_RESTART`）。

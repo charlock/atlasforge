@@ -1,0 +1,30 @@
+# AtlasForge Martin tile sources (pinned image ghcr.io/maplibre/martin:v0.15.0).
+#
+# v0.15.0 has NO native directory hot-reload: MBTiles directory watching
+# landed in Martin 1.8.0 (2026-04) and PMTiles in 1.11.0 (2026-06),
+# per the upstream changelog. Directory `paths` below are still the
+# right shape (they are exactly what newer Martin watches), and for the
+# pinned v0.15.0 the equivalent reload is deploy/martin-entrypoint.sh:
+# it fingerprints *.pmtiles / *.mbtiles in these directories and, once a
+# publish is stable, restarts only the Martin *process* inside the same
+# container (no container restart, old packages stay on disk for
+# rollback). Publishers must write to a temp name and atomically rename
+# into place (offline_map.py / texture_tool.py publish do this), so the
+# watcher never sees a half-copied package.
+#
+# Source id = file stem, served at /<id>/{z}/{x}/{y} (via nginx /martin/).
+# Keep ids unique across all three directories.
+listen_addresses: 0.0.0.0:3000
+
+pmtiles:
+  paths:
+    - /data/pmtiles
+
+mbtiles:
+  paths:
+    # Basemap / generic MBTiles packages (offline_map.py publish).
+    - /data/mbtiles
+    # Texture packages (texture_tool.py publish): *.mbtiles files here
+    # are served by Martin; png-dir packages in the same directory are
+    # ignored by Martin and served by nginx at /textures/.
+    - /data/textures

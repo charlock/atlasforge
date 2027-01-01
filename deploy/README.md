@@ -1,7 +1,7 @@
 # AtlasForge 第 0 期部署（单机 Compose）
 
 锁定口径：D1 内网先行、WGS84 单包；D4 单机 Compose、服务无状态。
-组件：PostGIS（唯一数据底座）+ RustFS（S3 对象存储）+ Martin（PMTiles 瓦片供给）
+组件：PostGIS（唯一数据底座）+ RustFS（S3 对象存储）+ Martin（PMTiles/MBTiles 瓦片供给，监督进程热加载）
 + AtlasForge API（access_key 鉴权 / 底图包清单 / 资产预签名）+ 可选静态 demo。
 
 ## 一键起
@@ -90,8 +90,11 @@ docker compose -f docker-compose.yml -f docker-compose.rustfs-public.yml up -d
 
 ## 底图包
 
-把 `.pmtiles` 放进 `data/pmtiles/` 并在 `data/basemap-packages.json` 登记，
-步骤与字段见 `data/README.md`。第 0 期不自带底图数据：没装包时清单为空并明示
+把 `.pmtiles` 放进 `data/pmtiles/`、`.mbtiles` 放进 `data/mbtiles/`
+（临时名写入后原子 rename，Martin 监督进程原地 reload、无需重启容器），
+并在 `data/basemap-packages.json` 登记，步骤与字段见 `data/README.md`；
+Cesium quantized-mesh 地形放 `data/terrain/`（nginx `/terrain/` 同源
+供给）。机制与验证见 `docs/MARTIN-TERRAIN.md`。第 0 期不自带底图数据：没装包时清单为空并明示
 `source: "none"`，Martin 无瓦片可供，属预期状态不是故障。
 坐标系只接受 WGS84（EPSG:4326）；GCJ-02 双包是对外公开服务触发时的事（D1）。
 

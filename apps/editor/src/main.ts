@@ -1377,7 +1377,7 @@ async function refreshOfflinePackages(): Promise<void> {
         `<strong>${escapeHtml(p.id)}</strong></label> ${escapeHtml(p.kind ?? "")}` +
         `${p.encoding ? `/${escapeHtml(p.encoding)}` : ""} ${escapeHtml(p.format ?? "")} ` +
         `${p.tileCount ?? "?"} 片${p.synthetic ? "（合成样例）" : ""}` +
-        `<br><span class="note">${p.tileUrlTemplate ? "同源瓦片 /textures/…" : "无静态瓦片端点（mbtiles）"} · ` +
+        `<br><span class="note">${p.tileUrlTemplate ? (p.format === "mbtiles" ? "Martin 瓦片 /martin/…" : "同源瓦片 /textures/…") : "无瓦片端点"} · ` +
         `${escapeHtml(p.license?.source ?? "")} · 到期 ${escapeHtml(p.license?.expires ?? "?")}</span></li>`).join("")
       : `<li class="note">无纹理包（source=${escapeHtml(res.meta?.source ?? "none")}）</li>`;
     texList.querySelectorAll<HTMLInputElement>("[data-texture-toggle]")

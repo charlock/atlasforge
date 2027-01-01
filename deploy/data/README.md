@@ -33,15 +33,16 @@ Phase 0 ships **no** basemap data. The API reports an empty package list
    `id` must match the PMTiles file name (without extension) so the
    `tileUrlTemplate` the API hands out resolves on Martin. Set `sizeBytes`
    and `sha256` to the real values (`sha256sum pmtiles/shanghai.pmtiles`).
-3. Restart `martin` (to pick up the new file) — the API reads the manifest
-   per request, no restart needed:
-   `docker compose restart martin`
+3. No container restart: the Martin supervisor notices the new file
+   (write to a temp name, then atomic rename into place) and reloads
+   Martin in-place within a few seconds; the API reads the manifest
+   per request. See docs/MARTIN-TERRAIN.md.
 4. Verify: `GET /api/v1/basemap/packages` with a `basemap:read` key, then
    fetch one tile URL from the response.
 
 If the manifest is absent/empty, the API falls back to listing `*.pmtiles`
-files found in `pmtiles/` with synthesized entries (`version: "unversioned"`,
-explicitly noted). Rows in the `basemap_packages` table, when present, take
+files in `pmtiles/` and `*.mbtiles` files in `mbtiles/` with synthesized
+entries (`version: "unversioned"`, explicitly noted). Rows in the `basemap_packages` table, when present, take
 precedence over the manifest.
 
 Data licensing: OSM-derived packages must keep the

@@ -1,0 +1,141 @@
+{
+  "tilejson": "2.1.0",
+  "name": "huangshan",
+  "description": "Quantized-mesh terrain decoded from terrarium DEM tiles; real elevations inside the DEM bbox, feathered to the ellipsoid outside it (see manifest.json).",
+  "version": "1.0.0",
+  "format": "quantized-mesh-1.0",
+  "scheme": "tms",
+  "projection": "EPSG:4326",
+  "tiles": [
+    "{z}/{x}/{y}.terrain"
+  ],
+  "bounds": [
+    118.119,
+    30.06309396443886,
+    118.218890625,
+    30.151139954429095
+  ],
+  "available": [
+    [
+      {
+        "startX": 0,
+        "startY": 0,
+        "endX": 1,
+        "endY": 0
+      }
+    ],
+    [
+      {
+        "startX": 3,
+        "startY": 1,
+        "endX": 3,
+        "endY": 1
+      }
+    ],
+    [
+      {
+        "startX": 6,
+        "startY": 2,
+        "endX": 6,
+        "endY": 2
+      }
+    ],
+    [
+      {
+        "startX": 13,
+        "startY": 5,
+        "endX": 13,
+        "endY": 5
+      }
+    ],
+    [
+      {
+        "startX": 26,
+        "startY": 10,
+        "endX": 26,
+        "endY": 10
+      }
+    ],
+    [
+      {
+        "startX": 52,
+        "startY": 21,
+        "endX": 53,
+        "endY": 21
+      }
+    ],
+    [
+      {
+        "startX": 105,
+        "startY": 42,
+        "endX": 106,
+        "endY": 42
+      }
+    ],
+    [
+      {
+        "startX": 211,
+        "startY": 85,
+        "endX": 212,
+        "endY": 85
+      }
+    ],
+    [
+      {
+        "startX": 423,
+        "startY": 170,
+        "endX": 424,
+        "endY": 170
+      }
+    ],
+    [
+      {
+        "startX": 847,
+        "startY": 341,
+        "endX": 848,
+        "endY": 341
+      }
+    ],
+    [
+      {
+        "startX": 1695,
+        "startY": 683,
+        "endX": 1696,
+        "endY": 683
+      }
+    ],
+    [
+      {
+        "startX": 3391,
+        "startY": 1366,
+        "endX": 3393,
+        "endY": 1367
+      }
+    ],
+    [
+      {
+        "startX": 6783,
+        "startY": 2732,
+        "endX": 6786,
+        "endY": 2734
+      }
+    ],
+    [
+      {
+        "startX": 13567,
+        "startY": 5464,
+        "endX": 13572,
+        "endY": 5468
+      }
+    ],
+    [
+      {
+        "startX": 27135,
+        "startY": 10928,
+        "endX": 27144,
+        "endY": 10936
+      }
+    ]
+  ],
+  "attribution": "Terrain: AWS Terrain Tiles / SRTM"
+}

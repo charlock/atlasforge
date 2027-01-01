@@ -9,7 +9,8 @@ const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
  *   1. basemap_packages table (when PostGIS has rows)
  *   2. deploy/data/basemap-packages.json manifest file (non-empty)
  *   3. deploy/data/basemap/manifest.json (pipeline single-package manifest)
- *   4. *.pmtiles files present in deploy/data/pmtiles (synthesized entries)
+ *   4. *.pmtiles / *.mbtiles files in the Martin package directories
+ *      (deploy/data/pmtiles + deploy/data/mbtiles, synthesized entries)
  *   5. empty list with source "none" — never invent a package that is not there
  */
 export async function listBasemapPackages({ store, config }) {
@@ -52,28 +53,39 @@ export async function listBasemapPackages({ store, config }) {
     }
   }
 
-  if (config.pmtilesDir && existsSync(config.pmtilesDir)) {
-    const files = (await readdir(config.pmtilesDir)).filter((f) => f.toLowerCase().endsWith('.pmtiles'));
-    if (files.length) {
-      const packages = [];
-      for (const file of files.sort()) {
-        const info = await stat(path.join(config.pmtilesDir, file));
-        const id = file.replace(/\.pmtiles$/i, '');
-        packages.push(normalize({
-          id, name: id, version: 'unversioned', file,
-          sizeBytes: info.size,
-          note: 'Synthesized from a .pmtiles file on disk; add a manifest entry for version/bounds/style metadata.',
-        }, config));
-      }
-      return { source: 'pmtiles-directory', packages };
+  const packages = [];
+  for (const [dir, format] of [
+    [config.pmtilesDir, 'pmtiles'],
+    [config.mbtilesDir, 'mbtiles'],
+  ]) {
+    if (!dir || !existsSync(dir)) continue;
+    const files = (await readdir(dir))
+      .filter((f) => f.toLowerCase().endsWith(`.${format}`))
+      .sort();
+    for (const file of files) {
+      const info = await stat(path.join(dir, file));
+      const id = file.slice(0, -(format.length + 1));
+      packages.push(normalize({
+        id, name: id, version: 'unversioned', file, format,
+        sizeBytes: info.size,
+        note: `Synthesized from a .${format} file on disk; add a manifest entry for version/bounds/style metadata.`,
+      }, config));
     }
+  }
+  if (packages.length) {
+    return {
+      source: packages.some((p) => p.format === 'mbtiles')
+        ? 'tile-directory' : 'pmtiles-directory',
+      packages,
+    };
   }
 
   return {
     source: 'none',
     packages: [],
     note: 'No basemap package is installed yet. Drop a .pmtiles file into deploy/data/pmtiles ' +
-      'and describe it in deploy/data/basemap-packages.json (see deploy/README.md).',
+      '(or .mbtiles into deploy/data/mbtiles) and describe it in ' +
+      'deploy/data/basemap-packages.json (see deploy/README.md).',
   };
 }
 

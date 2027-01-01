@@ -55,9 +55,9 @@ pipeline/build-basemap.sh --name shanghai --area shanghai --maxzoom 16
    `verify_pmtiles.py` 校验并核对 sha256 与 manifest 一致；
 2. 更新底图版本指针（底图清单 / manifest 指向新版本），
    样式版本须与瓦片 schema 匹配（style 与包同仓版本化）；
-3. 重启或重载 `tile-service` 使 Martin 读到新包：
-   `docker compose restart tile-service`，再跑第 1 节冒烟；
-4. 回滚 = 指针切回旧版本 + 重启 `tile-service`；旧包确认无场景引用前不删。
+3. 新包以临时名拷入后原子 rename，Martin 监督进程原地 reload
+   （无需重启容器，见 docs/MARTIN-TERRAIN.md），再跑第 1 节冒烟；
+4. 回滚 = 指针切回旧版本（旧包仍被供给）；旧包确认无场景引用前不删。
 
 注意：Planetiler 无增量更新，更新即整包重切；坐标系 WGS84 单包（D1），
 不要拿 GCJ-02 数据源直接切包混用。

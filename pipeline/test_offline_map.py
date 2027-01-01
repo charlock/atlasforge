@@ -165,6 +165,61 @@ class PackagePublishTest(unittest.TestCase):
         index = json.loads((deploy / "basemap-packages.json").read_text())
         self.assertEqual(len(index["packages"]), 1)
 
+    def test_mbtiles_package_publish_and_rollback_retention(self):
+        sample_mbtiles = (REPO / "deploy" / "data" / "textures"
+                          / "huangshan-dem-mbtiles.mbtiles")
+        result = om.package_offline(
+            mbtiles=sample_mbtiles, name="huangshan-dem",
+            version="2027.01.01", out_dir=self.root / "out",
+            provenance={
+                "license": "Open data, attribution required; composite "
+                           "incl. SRTM (NASA/USGS)",
+                "source": "AWS Terrain Tiles terrarium, repackaged"})
+        manifest = result["manifest"]
+        self.assertEqual(manifest["format"], "mbtiles")
+        self.assertEqual(manifest["includedAssets"], ["mbtiles"])
+        self.assertEqual(manifest["attribution"],
+                         "Terrain: AWS Terrain Tiles / SRTM")
+        self.assertEqual(manifest["verification"]["tileCount"], 7)
+        deploy = self.root / "deploy-data"
+        first = om.publish_package(
+            package_dir=Path(result["packageDir"]), deploy_dir=deploy)
+        self.assertEqual(first["entry"]["format"], "mbtiles")
+        self.assertTrue(
+            (deploy / "mbtiles" / "huangshan-dem-2027.01.01.mbtiles").is_file())
+        self.assertIn("no container restart", first["note"])
+        # A newer version publishes alongside; the old package stays on
+        # disk (and served) for rollback.
+        newer = om.package_offline(
+            mbtiles=sample_mbtiles, name="huangshan-dem",
+            version="2027.02.01", out_dir=self.root / "out",
+            provenance={"license": "Open data, attribution required"})
+        second = om.publish_package(
+            package_dir=Path(newer["packageDir"]), deploy_dir=deploy)
+        self.assertEqual(second["packageCount"], 2)
+        self.assertTrue(
+            (deploy / "mbtiles" / "huangshan-dem-2027.01.01.mbtiles").is_file())
+        self.assertTrue(
+            (deploy / "mbtiles" / "huangshan-dem-2027.02.01.mbtiles").is_file())
+
+    def test_mbtiles_package_requires_licence(self):
+        sample_mbtiles = (REPO / "deploy" / "data" / "textures"
+                          / "huangshan-dem-mbtiles.mbtiles")
+        with self.assertRaises(om.ToolError) as ctx:
+            om.package_offline(
+                mbtiles=sample_mbtiles, name="huangshan-dem",
+                version="2027.01.01", out_dir=self.root / "out")
+        self.assertEqual(ctx.exception.code, "LICENSE_REQUIRED")
+
+    def test_verify_mbtiles(self):
+        sample_mbtiles = (REPO / "deploy" / "data" / "textures"
+                          / "huangshan-dem-mbtiles.mbtiles")
+        result = om.verify_mbtiles(sample_mbtiles)
+        self.assertTrue(result["ok"], result["errors"])
+        self.assertEqual(result["tileCount"], 7)
+        self.assertEqual(result["tilesByZoom"],
+                         {"10": 1, "11": 1, "12": 1, "13": 4})
+
     def test_publish_refuses_corrupted_package(self):
         pkg = Path(self._package()["packageDir"])
         tile = pkg / "lujiazui-2027.01.01.pmtiles"

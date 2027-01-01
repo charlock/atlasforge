@@ -26,6 +26,7 @@ npm run build      # 本目录：esbuild 打包到 dist/（含 MapLibre CSS 与 
   静态资源构建期拷贝到 `dist/cesium/`，样例 3D Tiles/glTF 拷贝到
   `dist/3d/`（canonical 资产在 `deploy/data/3dtiles|models`，
   `pipeline/make_sample_3d.py` 生成），全部同源、零境外请求。
-  椭球地形（无 DEM）、无影像底图纯色地表，明示降级。
+  黄山 quantized-mesh 真地形同源 /terrain/huangshan/（「真地形飞黄山」
+  见真实起伏，DEM 范围外椭球、加载失败降级明示）、无影像底图纯色地表。
 
 底图数据 © OpenStreetMap contributors（ODbL）。

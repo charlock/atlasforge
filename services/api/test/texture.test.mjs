@@ -46,7 +46,7 @@ before(async () => {
     packages: [{ ...manifest, id: 'huangshan-dem', enabled: true,
                  manifest: 'huangshan-dem.manifest.json' }],
   }));
-  config = { textureDir: dir };
+  config = { textureDir: dir, martinPublicUrl: 'https://maps.example/martin/' };
 });
 
 test('list packages from registry with license/encoding/synthetic', async () => {
@@ -60,6 +60,11 @@ test('list packages from registry with license/encoding/synthetic', async () => 
   assert.equal(pkg.synthetic, false);
   assert.equal(pkg.license.expires, 'perpetual');
   assert.equal(pkg.enabled, true);
+  // MBTiles texture packages are served by Martin (textures is a Martin
+  // mbtiles path); the template uses the .mbtiles file stem as source id.
+  assert.equal(pkg.tileUrlTemplate,
+    'https://maps.example/martin/huangshan-dem/{z}/{x}/{y}');
+  assert.match(pkg.tileNote, /Martin/);
 });
 
 test('detail returns manifest; unknown id 404', async () => {

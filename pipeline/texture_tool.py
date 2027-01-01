@@ -1040,7 +1040,12 @@ def publish_package(manifest, package_path, dest_dir):
     os.makedirs(dest_dir, exist_ok=True)
     if manifest["format"] == "mbtiles":
         dest_file = os.path.join(dest_dir, f"{name}.mbtiles")
-        shutil.copyfile(package_path, dest_file)
+        # Atomic rename from a temp name Martin's watcher ignores
+        # (*.tmp does not match *.mbtiles): the supervisor only sees
+        # the complete package and reloads Martin in-place.
+        tmp_file = dest_file + ".tmp"
+        shutil.copyfile(package_path, tmp_file)
+        os.replace(tmp_file, dest_file)
         rel_file = f"{name}.mbtiles"
     else:
         dest_file = os.path.join(dest_dir, name)
@@ -1054,8 +1059,9 @@ def publish_package(manifest, package_path, dest_dir):
         manifest["sha256"] = sha256_file(dest_file)
         manifest["sizeBytes"] = os.path.getsize(dest_file)
     manifest_path = os.path.join(dest_dir, f"{name}.manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as fh:
+    with open(manifest_path + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, ensure_ascii=False, indent=2)
+    os.replace(manifest_path + ".tmp", manifest_path)
     registry_path = os.path.join(dest_dir, "textures.json")
     registry = {"schema": "atlasforge-texture-registry/1", "packages": []}
     if os.path.exists(registry_path):
@@ -1070,11 +1076,17 @@ def publish_package(manifest, package_path, dest_dir):
     registry["packages"] = [p for p in registry.get("packages", [])
                             if p.get("id") != name] + [entry]
     registry["updatedAt"] = now_iso()
-    with open(registry_path, "w", encoding="utf-8") as fh:
+    with open(registry_path + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(registry, fh, ensure_ascii=False, indent=2)
+    os.replace(registry_path + ".tmp", registry_path)
     return {"published": name, "destDir": dest_dir, "file": rel_file,
             "manifest": f"{name}.manifest.json", "registry": "textures.json",
-            "sha256": entry["sha256"], "synthetic": entry["synthetic"]}
+            "sha256": entry["sha256"], "synthetic": entry["synthetic"],
+            "tileNote": ("mbtiles 由 Martin 供给（textures 为 Martin "
+                         "mbtiles 路径），监督进程原地 reload，无需重启容器；"
+                         f"瓦片 /martin/{name}/{{z}}/{{x}}/{{y}}"
+                         if manifest["format"] == "mbtiles" else
+                         "png-dir 由 nginx 同源供给 /textures/")}
 
 
 def verify_package(package_path, manifest=None):

@@ -15,6 +15,13 @@ import {
   sceneObjectToCesiumDescriptor,
   sceneObjectsToCesiumDescriptors,
 } from "../dist/cesium-scene.js";
+import {
+  ellipsoidTerrainState,
+  isWithinTerrainBounds,
+  normalizeTerrainUrl,
+  quantizedMeshTerrainState,
+  terrainCoversPoint,
+} from "../dist/cesium-terrain.js";
 
 test("相机换算：zoom↔地面分辨率↔高度往返一致", () => {
   const mpp = zoomToMetersPerPixel(14.5, 31.2365);
@@ -117,4 +124,49 @@ test("编辑器摆放 properties→ModelObject：assetRef/heading/scale 口径",
   assert.equal(idOnly.scale, 1);
   assert.equal(modelObjectFromProperties("f3", [121.501, 31.24], {}), null);
   assert.equal(modelObjectFromProperties("f4", [121.501, 31.24], null), null);
+});
+
+test("真地形 URL 规范化：目录补斜杠、layer.json 直链转目录、空为 null", () => {
+  assert.equal(normalizeTerrainUrl("/terrain/huangshan"),
+    "/terrain/huangshan/");
+  assert.equal(normalizeTerrainUrl("/terrain/huangshan/"),
+    "/terrain/huangshan/");
+  assert.equal(normalizeTerrainUrl("/terrain/huangshan/layer.json"),
+    "/terrain/huangshan/");
+  assert.equal(normalizeTerrainUrl(""), null);
+  assert.equal(normalizeTerrainUrl("  "), null);
+  assert.equal(normalizeTerrainUrl(null), null);
+  assert.equal(normalizeTerrainUrl(undefined), null);
+});
+
+test("真地形状态文案：范围外椭球明示，降级原因不吞", () => {
+  const bounds = [118.125, 30.069, 118.213, 30.145];
+  const state = quantizedMeshTerrainState({
+    terrainUrl: "/terrain/huangshan",
+    terrainBounds: bounds,
+    terrainCredit: "Terrain: AWS Terrain Tiles / SRTM",
+  });
+  assert.equal(state.kind, "quantized-mesh");
+  assert.equal(state.url, "/terrain/huangshan/");
+  assert.match(state.note, /真地形已加载/);
+  assert.match(state.note, /范围外羽化过渡至椭球/);
+  assert.equal(quantizedMeshTerrainState({}).kind, "ellipsoid");
+  const degraded = ellipsoidTerrainState("layer.json 404");
+  assert.equal(degraded.kind, "ellipsoid");
+  assert.match(degraded.note, /降级椭球地形：layer\.json 404/);
+  assert.match(degraded.note, /不冒充真地形/);
+});
+
+test("地形范围判断：黄山内 true、陆家嘴 false、椭球恒 false", () => {
+  const bounds = [118.125, 30.069, 118.213, 30.145];
+  assert.equal(isWithinTerrainBounds([118.169, 30.107], bounds), true);
+  assert.equal(isWithinTerrainBounds([121.5005, 31.2365], bounds), false);
+  assert.equal(isWithinTerrainBounds([118.169, 30.107], null), false);
+  const state = quantizedMeshTerrainState({
+    terrainUrl: "/terrain/huangshan/", terrainBounds: bounds,
+  });
+  assert.equal(terrainCoversPoint(state, [118.169, 30.107]), true);
+  assert.equal(terrainCoversPoint(state, [121.5005, 31.2365]), false);
+  assert.equal(
+    terrainCoversPoint(ellipsoidTerrainState(), [118.169, 30.107]), false);
 });
