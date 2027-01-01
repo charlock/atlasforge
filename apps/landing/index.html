@@ -25,7 +25,7 @@ if(p.has("access_key")||p.has("style"))location.replace("/demo/"+location.search
 --paper:#f4f7fc;--text:#10233f;--muted:#52637c;--line:#dbe4f2;--green:#15803d;
 --radius:20px;--shadow:0 24px 60px rgba(4,18,46,.35)}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+html,body{overflow-x:hidden}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
 color:var(--text);background:var(--paper);line-height:1.65;overflow-x:hidden}
 a{color:inherit}:focus-visible{outline:3px solid var(--sky);outline-offset:2px;border-radius:6px}
 .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
@@ -119,6 +119,7 @@ background:rgba(8,26,58,.65);color:#fff;backdrop-filter:blur(8px)}
 .tag-l{left:14px}.tag-r{right:14px}
 .scenes{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
 .arch{display:grid;grid-template-columns:1.1fr 1fr;gap:52px;align-items:center}
+.arch>*,.act>*,.hero-in>*,.bento>*{min-width:0}
 .arch-diagram{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:26px}
 .arch-diagram svg{width:100%;height:auto;display:block}
 pre.code{background:#0b1e42;color:#d7e4fa;border-radius:var(--radius);padding:26px;overflow-x:auto;
