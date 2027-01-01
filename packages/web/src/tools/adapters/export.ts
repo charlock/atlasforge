@@ -8,7 +8,7 @@ export default function createExportTool(ctx: ToolContext): ToolHandle {
     PageSize: Size.A4,
     PageOrientation: "Landscape",
     Format: Format.PNG,
-    DPI: 300,
+    DPI: 96,
     Local: "zhHans",
     Filename: String(ctx.options.filename ?? "atlasforge-map"),
     download: true,
