@@ -1,5 +1,8 @@
 /** 7 时间轴动画：maplibre-gl-temporal-control（MIT）适配层。 */
-import TemporalControl from "maplibre-gl-temporal-control";
+import * as TemporalModule from "maplibre-gl-temporal-control";
+
+const TemporalControl = ((TemporalModule as { default?: unknown }).default ??
+  TemporalModule) as typeof import("maplibre-gl-temporal-control").default;
 import type { LayerSpecification } from "maplibre-gl";
 import type { ToolContext, ToolHandle } from "../registry.js";
 
