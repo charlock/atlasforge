@@ -9,6 +9,7 @@
 import type { ToolPluginDefinition } from "./registry.js";
 
 export * from "./registry.js";
+export * from "./checklist.js";
 
 export const BUILTIN_TOOLS: ToolPluginDefinition[] = [
   {

@@ -17,63 +17,96 @@
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2937; }
+  body { margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2937; font-size: 13px; }
   header, #banner, footer { flex: none; }
-  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e5e7eb; flex-wrap: wrap; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid #e5e7eb; flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; }
   header .logo { width: 30px; height: 30px; flex: none; display: block; }
   header .sub { font-size: 12px; color: #6b7280; }
   header a { font-size: 13px; color: #2563eb; }
+  #btn-sidebar-toggle { display: none; }
   #banner { display: none; padding: 8px 16px; background: #fef3c7; color: #92400e; font-size: 13px; border-bottom: 1px solid #f59e0b; }
   #banner.show { display: block; }
-  main { display: flex; flex: 1; min-height: 0; }
+  main { display: flex; flex: 1; min-height: 0; position: relative; }
   #map { flex: 1; min-width: 0; min-height: 0; }
-  aside { width: 300px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-  aside.left { border-right: 1px solid #e5e7eb; }
-  aside.right { width: 320px; border-left: 1px solid #e5e7eb; }
-  aside section { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }
-  aside h2 { font-size: 13px; margin: 0 0 8px; color: #374151; }
+  /* 单侧栏：内部滚动 + 吸底主操作，页面本身不滚动 */
+  aside#sidebar { width: 340px; flex: none; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid #e5e7eb; background: #fff; }
+  .sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+  .sidebar-sticky { flex: none; border-top: 1px solid #e5e7eb; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #f9fafb; }
+  .sidebar-sticky .sticky-meta { font-size: 12px; color: #4b5563; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .sidebar-sticky .sticky-actions { display: flex; gap: 8px; }
+  .sidebar-sticky .sticky-actions button { flex: 1; min-height: 44px; font-size: 14px; font-weight: 600; }
+  #btn-sidebar-close { display: none; }
+  .conn { padding: 10px 14px; border-bottom: 1px solid #e5e7eb; background: #f9fafb; }
+  .conn-status { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 600; min-height: 28px; }
+  .conn-dot { width: 10px; height: 10px; border-radius: 50%; background: #9ca3af; flex: none; }
+  .conn-dot.ok { background: #16a34a; }
+  .conn-dot.err { background: #dc2626; }
+  .conn details summary { font-size: 12px; color: #2563eb; cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+  section.group { border-bottom: 1px solid #e5e7eb; }
+  .group-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 10px 14px; border: none; background: #fff; font-size: 14px; font-weight: 600; color: #111827; cursor: pointer; text-align: left; border-radius: 0; }
+  .group-head:hover { background: #f9fafb; }
+  .group-head .chev { color: #6b7280; transition: transform .15s; flex: none; }
+  section.group.open .group-head .chev { transform: rotate(180deg); }
+  .group-body { display: none; padding: 2px 14px 14px; }
+  section.group.open .group-body { display: block; }
+  .group-body h3 { font-size: 13px; margin: 14px 0 6px; color: #374151; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
-  button { padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+  button { min-height: 40px; padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
   button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
   button:disabled { opacity: .45; cursor: not-allowed; }
   button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
   button.danger { color: #b91c1c; border-color: #fecaca; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
   input[type="text"], input[type="password"], input[type="number"], select, textarea {
-    padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; min-width: 0; }
+    min-height: 40px; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; min-width: 0; }
   input[type="text"], input[type="password"] { flex: 1; }
+  input[type="file"] { max-width: 100%; font-size: 12px; }
   label.fld { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #4b5563; margin: 6px 0; }
   .note { font-size: 12px; color: #6b7280; margin: 6px 0 0; line-height: 1.5; }
   .warn { color: #92400e; }
+  details.note-details { margin-top: 6px; }
+  details.note-details summary { font-size: 12px; color: #6b7280; cursor: pointer; min-height: 28px; display: flex; align-items: center; }
   ul.list { list-style: none; margin: 6px 0; padding: 0; font-size: 13px; }
-  ul.list li { padding: 6px 8px; border: 1px solid #e5e7eb; border-radius: 6px; margin: 4px 0; cursor: pointer; display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+  ul.list li { padding: 6px 8px; min-height: 40px; border: 1px solid #e5e7eb; border-radius: 6px; margin: 4px 0; cursor: pointer; display: flex; gap: 6px; align-items: center; justify-content: space-between; }
   ul.list li.selected { border-color: #2563eb; background: #eff6ff; }
   ul.list li .meta { font-size: 11px; color: #6b7280; }
-  ul.list li button { padding: 2px 8px; font-size: 12px; flex: none; }
+  ul.list li button { min-height: 36px; padding: 2px 10px; font-size: 12px; flex: none; }
   .badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: #eef2ff; color: #3730a3; flex: none; }
   .badge.dirty { background: #fef3c7; color: #92400e; }
   footer { padding: 6px 16px; font-size: 12.5px; color: #374151; border-top: 1px solid #e5e7eb; min-height: 30px; }
   footer.error { color: #b91c1c; background: #fef2f2; }
   .vertex-marker { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #dc2626; cursor: grab; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  #sidebar-backdrop { display: none; }
   @media (max-width: 900px) {
-    main { flex-direction: column; overflow-y: auto; }
-    #map { flex: none; height: 42vh; height: 42dvh; order: -1; }
-    aside.left, aside.right { width: auto; flex: none; overflow: visible; border: none; }
+    header .sub { display: none; }
+    #btn-sidebar-toggle { display: inline-flex; align-items: center; }
+    aside#sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: 40; width: min(340px, 88vw); transform: translateX(-105%); transition: transform .2s ease; box-shadow: 2px 0 16px rgba(0,0,0,.25); }
+    aside#sidebar.open { transform: translateX(0); }
+    #btn-sidebar-close { display: inline-flex; align-items: center; margin-left: auto; }
+    #sidebar-backdrop.show { display: block; position: fixed; inset: 0; z-index: 39; background: rgba(17,24,39,.4); }
   }
 </style>
 </head>
 <body>
 <header>
+  <button id="btn-sidebar-toggle" data-testid="sidebar-toggle-btn" type="button" aria-expanded="false" aria-controls="sidebar">☰ 面板</button>
   <img class="logo" src="./__LOGO_SVG__" alt="AtlasForge logo" width="30" height="30" data-testid="site-logo">
   <h1>AtlasForge 编辑器</h1>
-  <span class="sub">第 1 期 · 图层绘制 / 要素落库 / 快照发布回滚 / 聚合 / 资产登记（WGS84）</span>
-  <a href="/" data-testid="demo-link">← 演示首页</a>
+  <span class="sub">图层绘制 / 要素落库 / 快照发布回滚 / 聚合 / 资产登记（WGS84）</span>
+  <a href="/demo/" data-testid="demo-link">演示 →</a>
+  <a href="/" data-testid="home-link">首页</a>
 </header>
 <div id="banner" role="alert"></div>
 <main>
-  <aside class="left">
-    <section>
-      <h2>访问密钥</h2>
+  <div id="sidebar-backdrop" data-testid="sidebar-backdrop"></div>
+  <aside id="sidebar" data-testid="sidebar" aria-label="编辑器侧边栏">
+    <div class="sidebar-scroll">
+    <section class="conn">
+      <div class="conn-status"><span class="conn-dot" id="conn-dot"></span><span id="conn-status" data-testid="conn-status">未填写 access_key</span>
+        <button id="btn-sidebar-close" data-testid="sidebar-close-btn" type="button">关闭</button></div>
+      <details id="conn-details">
+        <summary>访问密钥设置</summary>
       <div class="row">
         <input type="password" id="access-key" data-testid="access-key-input" placeholder="access_key（写操作需 layer:write 等 scope）" autocomplete="off">
       </div>
@@ -81,10 +114,12 @@
         <button id="btn-save-key" data-testid="save-key-btn" type="button" class="primary">保存密钥</button>
         <button id="btn-clear-key" data-testid="clear-key-btn" type="button">清除</button>
       </div>
-      <p class="note warn">写 key 保存在本机浏览器 localStorage，请勿分享、勿在公共设备保存。无 key 或 scope 不足时接口返回 401/403 并在此明示。</p>
+      <details class="note-details"><summary>密钥保存说明</summary><p class="note warn">写 key 保存在本机浏览器 localStorage，请勿分享、勿在公共设备保存。无 key 或 scope 不足时接口返回 401/403 并在此明示。</p></details>
+      </details>
     </section>
-    <section>
-      <h2>图层</h2>
+    <section class="group open" data-group="layers">
+      <button type="button" class="group-head" data-testid="group-layers-btn" aria-expanded="true">图层<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="group-body">
       <div class="row"><button id="btn-refresh-layers" data-testid="refresh-layers-btn" type="button">刷新图层列表</button></div>
       <ul class="list" id="layer-list" data-testid="layer-list"></ul>
       <label class="fld">新图层名称
@@ -103,17 +138,80 @@
       <label class="fld">描述（可选）
         <input type="text" id="layer-desc" data-testid="layer-desc-input" placeholder="">
       </label>
-    </section>
-    <section>
-      <h2>场景模板（一键建图层骨架）</h2>
+      <h3>场景模板（一键建图层骨架）</h3>
       <div class="row">
         <button id="btn-template-park" data-testid="template-park-btn" type="button">园区模板</button>
         <button id="btn-template-scenic" data-testid="template-scenic-btn" type="button">景区模板</button>
       </div>
-      <p class="note">各建 POI（点）/ 导览路径（线）/ 围栏（面）三图层，含 name 等 schema 字段；要素仍需绘制保存，不造示例数据。</p>
+      <details class="note-details"><summary>说明</summary><p class="note">各建 POI（点）/ 导览路径（线）/ 围栏（面）三图层，含 name 等 schema 字段；要素仍需绘制保存，不造示例数据。</p></details>
+      </div>
     </section>
-    <section>
-      <h2>图标 / glTF 资产</h2>
+    <section class="group open" data-group="draw">
+      <button type="button" class="group-head" data-testid="group-draw-btn" aria-expanded="true">绘制编辑<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="group-body">
+      <div class="row">
+        <button id="btn-mode-select" data-testid="mode-select-btn" type="button" class="active">选择</button>
+        <button id="btn-draw-point" data-testid="draw-point-btn" type="button">画点</button>
+        <button id="btn-draw-line" data-testid="draw-line-btn" type="button">画线</button>
+        <button id="btn-draw-polygon" data-testid="draw-polygon-btn" type="button">画面</button>
+      </div>
+      <div class="row">
+        <button id="btn-draw-finish" data-testid="draw-finish-btn" type="button">完成绘制</button>
+        <button id="btn-draw-cancel" data-testid="draw-cancel-btn" type="button">取消</button>
+        <button id="btn-undo" data-testid="undo-btn" type="button">撤销</button>
+        <button id="btn-redo" data-testid="redo-btn" type="button">重做</button>
+      </div>
+      <details class="note-details"><summary>说明</summary><p class="note">线/面：点击逐个落点，双击或「完成绘制」收尾。选中要素后拖动红色顶点改形（点要素可直接拖动）。撤销/重做为会话内操作栈。</p></details>
+      <h3>要素</h3>
+      <ul class="list" id="feature-list" data-testid="feature-list"></ul>
+      <div class="row">
+        <button id="btn-reload-features" data-testid="reload-features-btn" type="button">重新加载</button>
+        <button id="btn-delete-feature" data-testid="delete-feature-btn" type="button" class="danger">删除选中</button>
+      </div>
+      <details class="note-details"><summary>说明</summary><p class="note">保存走真实 API：新建批量 POST、修改 PATCH（expectedVersion）、删除 DELETE；409 表示版本冲突，需重新加载后再改。</p></details>
+      </div>
+    </section>
+    <section class="group" data-group="properties">
+      <button type="button" class="group-head" data-testid="group-properties-btn" aria-expanded="false">属性<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="group-body">
+      <div id="property-form" data-testid="property-form"></div>
+      <div class="row">
+        <button id="btn-save-properties" data-testid="save-properties-btn" type="button">应用属性</button>
+      </div>
+      </div>
+    </section>
+    <section class="group" data-group="publish">
+      <button type="button" class="group-head" data-testid="group-publish-btn" aria-expanded="false">发布 / 快照<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="group-body">
+      <div class="row">
+        <input type="text" id="publish-note" data-testid="publish-note-input" placeholder="发布备注（可选）">
+        </div>
+      <ul class="list" id="snapshot-list" data-testid="snapshot-list"></ul>
+      <details class="note-details"><summary>说明</summary><p class="note">发布生成不可变快照；回滚把图层恢复到该版本（服务端执行）。预览以只读叠加层显示快照内容。</p></details>
+      <h3>后端聚合</h3>
+      <div class="row">
+        <select id="aggregate-method" data-testid="aggregate-method-select" aria-label="聚合方法">
+          <option value="grid">网格 grid</option>
+          <option value="dbscan">DBSCAN</option>
+        </select>
+        <label>格网m <input type="number" id="aggregate-cell" data-testid="aggregate-cell-input" value="200" style="width:80px"></label>
+      </div>
+      <div class="row">
+        <label>eps m <input type="number" id="aggregate-eps" data-testid="aggregate-eps-input" value="100" style="width:80px"></label>
+        <label>minPoints <input type="number" id="aggregate-min" data-testid="aggregate-min-input" value="3" style="width:70px"></label>
+        <button id="btn-aggregate" data-testid="aggregate-toggle-btn" type="button">显示聚合</button>
+      </div>
+      <div id="aggregate-result" data-testid="aggregate-result" class="note"></div>
+      <h3>导入 / 导出 GeoJSON</h3>
+      <div class="row">
+        <button id="btn-export" data-testid="export-btn" type="button">导出当前图层</button>
+        <input type="file" id="import-file" data-testid="import-file-input" accept=".json,.geojson,application/json">
+      </div>
+      </div>
+    </section>
+    <section class="group" data-group="assets">
+      <button type="button" class="group-head" data-testid="group-assets-btn" aria-expanded="false">资产（图标 / glTF）<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="group-body">
       <div class="row">
         <select id="asset-type" data-testid="asset-type-select" aria-label="资产类型">
           <option value="icon">图标 icon</option>
@@ -137,10 +235,12 @@
         <label>缩放 <input type="number" id="asset-scale" data-testid="asset-scale-input" value="1" step="0.1" style="width:70px"></label>
         <button id="btn-place-asset" data-testid="asset-place-btn" type="button">摆放到地图</button>
       </div>
-      <p class="note">摆放生成点要素，资产引用与朝向/缩放存入要素 properties；glTF 真三维渲染为第 3 期，当前以标注点呈现。</p>
+      <details class="note-details"><summary>说明</summary><p class="note">摆放生成点要素，资产引用与朝向/缩放存入要素 properties；glTF 真三维渲染为第 3 期，当前以标注点呈现。</p></details>
+      </div>
     </section>
-    <section id="res-section">
-      <h2>富资源分类（第 2 期）</h2>
+    <section class="group" data-group="resources">
+      <button type="button" class="group-head" data-testid="group-resources-btn" aria-expanded="false">富资源<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="group-body">
       <div class="row">
         <button id="btn-res-refresh-templates" data-testid="res-refresh-templates-btn" type="button">刷新模板/类别</button>
       </div>
@@ -184,9 +284,11 @@
       </div>
       <ul class="list" id="res-list" data-testid="res-list"></ul>
       <p class="note" id="res-note" data-testid="res-note">类别模板（酒店/景点/餐厅/停车等）注册后按字段建资源；资源在地图上按类别颜色/图标显示，点选看详情。</p>
+      </div>
     </section>
-    <section id="offline-section">
-      <h2>离线工具（离线地图 / 纹理包）</h2>
+    <section class="group" data-group="offline">
+      <button type="button" class="group-head" data-testid="group-offline-btn" aria-expanded="false">离线工具<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="group-body">
       <div class="row">
         <button id="btn-offline-refresh" data-testid="offline-refresh-btn" type="button">刷新包清单</button>
         <button id="btn-offline-jobs" data-testid="offline-jobs-btn" type="button">任务列表</button>
@@ -203,90 +305,35 @@
       <div id="offline-estimate-result" data-testid="offline-estimate-result" class="note">估算为区间（假设明示、未标定），网格瓦片数为精确值。</div>
       <ul class="list" id="offline-job-list" data-testid="offline-job-list"></ul>
       <pre id="offline-job-log" data-testid="offline-job-log" style="max-height:160px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin:8px 0 0">任务日志：点任务列表中的任务查看。</pre>
-      <h2 style="margin-top:14px">纹理包（影像 / DEM / hillshade）</h2>
+      <h3>纹理包（影像 / DEM / hillshade）</h3>
       <ul class="list" id="texture-package-list" data-testid="texture-package-list"></ul>
-      <p class="note" id="offline-note" data-testid="offline-note">全部走真实 API（读 basemap:read/asset:read、写 asset:write，常驻 owner-editor key 直接可用）。容器内无 JDK/Planetiler，切包任务 build 步会真实失败明示；真切包在构建机跑 pipeline/offline_map.py。纹理开关为内存覆盖，重启重置。</p>
+      <details class="note-details"><summary>说明</summary><p class="note" id="offline-note" data-testid="offline-note">全部走真实 API（读 basemap:read/asset:read、写 asset:write，常驻 owner-editor key 直接可用）。容器内无 JDK/Planetiler，切包任务 build 步会真实失败明示；真切包在构建机跑 pipeline/offline_map.py。纹理开关为内存覆盖，重启重置。</p></details>
+      </div>
     </section>
+    <section class="group" data-group="plugins">
+      <button type="button" class="group-head" data-testid="group-plugins-btn" aria-expanded="false">插件清单（勾选激活）<span class="chev" aria-hidden="true">▾</span></button>
+      <div class="group-body">
+      <div id="tool-checklist" data-testid="tool-checklist"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="btn-fly-huangshan" data-testid="fly-huangshan-btn" type="button">飞到黄山（查高程）</button>
+        <button id="btn-fly-lujiazui" data-testid="fly-lujiazui-btn" type="button">回陆家嘴</button>
+      </div>
+      <details class="note-details"><summary>说明</summary>
+        <p class="note">勾选即激活、取消即停用清理，勾选保存在本机浏览器、刷新自动恢复；每工具独立 chunk 懒加载，单插件失败在清单行内明示。Terra 绘制完成自动转入当前图层编辑态（未保存，点吸底「保存到服务器」落库），未选图层/类型不符明示不转入，原自研绘制保留。高程读同源黄山 DEM，范围外明示无数据不估算；沿路吸附用陆家嘴环路演示路网（非导航数据）；样式切换只用同源浅色/深色底图。</p>
+      </details>
+      <div id="tools-log" data-testid="tools-log" class="note">工具日志：勾选上方插件逐个激活/停用。</div>
+      </div>
+    </section>
+    </div>
+    <div class="sidebar-sticky">
+      <p class="sticky-meta"><span>当前图层：<strong id="current-layer-name" data-testid="current-layer-name">未选择</strong></span><span class="badge dirty" id="dirty-badge" data-testid="dirty-badge" hidden></span></p>
+      <div class="sticky-actions">
+        <button id="btn-save-features" data-testid="save-features-btn" type="button" class="primary">保存到服务器</button>
+        <button id="btn-publish" data-testid="publish-btn" type="button">发布快照</button>
+      </div>
+    </div>
   </aside>
   <div id="map" aria-label="地图" data-testid="map"></div>
-  <aside class="right">
-    <section>
-      <h2>绘制（当前图层：<span id="current-layer-name" data-testid="current-layer-name">未选择</span>）</h2>
-      <div class="row">
-        <button id="btn-mode-select" data-testid="mode-select-btn" type="button" class="active">选择</button>
-        <button id="btn-draw-point" data-testid="draw-point-btn" type="button">画点</button>
-        <button id="btn-draw-line" data-testid="draw-line-btn" type="button">画线</button>
-        <button id="btn-draw-polygon" data-testid="draw-polygon-btn" type="button">画面</button>
-      </div>
-      <div class="row">
-        <button id="btn-draw-finish" data-testid="draw-finish-btn" type="button">完成绘制</button>
-        <button id="btn-draw-cancel" data-testid="draw-cancel-btn" type="button">取消</button>
-        <button id="btn-undo" data-testid="undo-btn" type="button">撤销</button>
-        <button id="btn-redo" data-testid="redo-btn" type="button">重做</button>
-      </div>
-      <p class="note">线/面：点击逐个落点，双击或「完成绘制」收尾。选中要素后拖动红色顶点改形（点要素可直接拖动）。撤销/重做为会话内操作栈。</p>
-    </section>
-    <section id="tools-section">
-      <h2>交互工具插件（独立插拔）</h2>
-      <div class="row">
-        <button id="btn-tool-measures" data-testid="tool-measures-btn" type="button">测量</button>
-        <button id="btn-tool-export" data-testid="tool-export-btn" type="button">地图导出</button>
-        <button id="btn-tool-layers" data-testid="tool-layers-control-btn" type="button">图层控制</button>
-        <button id="btn-tool-draw" data-testid="tool-draw-btn" type="button">Terra 绘制</button>
-      </div>
-      <p class="note">每工具独立 chunk、单独开关，停用清理无残留。Terra 绘制完成自动转入当前图层编辑态（未保存，点「保存到服务器」落库）；未选图层时明示不落库。原自研绘制保留可用。</p>
-      <div id="tools-log" data-testid="tools-log" class="note">工具日志：点上方按钮启用/停用。</div>
-    </section>
-    <section>
-      <h2>要素</h2>
-      <ul class="list" id="feature-list" data-testid="feature-list"></ul>
-      <div class="row">
-        <button id="btn-save-features" data-testid="save-features-btn" type="button" class="primary">保存到服务器</button>
-        <button id="btn-reload-features" data-testid="reload-features-btn" type="button">重新加载</button>
-        <button id="btn-delete-feature" data-testid="delete-feature-btn" type="button" class="danger">删除选中</button>
-      </div>
-      <p class="note">保存走真实 API：新建批量 POST、修改 PATCH（expectedVersion）、删除 DELETE；409 表示版本冲突，需重新加载后再改。</p>
-    </section>
-    <section>
-      <h2>属性</h2>
-      <div id="property-form" data-testid="property-form"></div>
-      <div class="row">
-        <button id="btn-save-properties" data-testid="save-properties-btn" type="button">应用属性</button>
-      </div>
-    </section>
-    <section>
-      <h2>快照发布 / 回滚</h2>
-      <div class="row">
-        <input type="text" id="publish-note" data-testid="publish-note-input" placeholder="发布备注（可选）">
-        <button id="btn-publish" data-testid="publish-btn" type="button" class="primary">发布快照</button>
-      </div>
-      <ul class="list" id="snapshot-list" data-testid="snapshot-list"></ul>
-      <p class="note">发布生成不可变快照；回滚把图层恢复到该版本（服务端执行）。预览以只读叠加层显示快照内容。</p>
-    </section>
-    <section>
-      <h2>后端聚合</h2>
-      <div class="row">
-        <select id="aggregate-method" data-testid="aggregate-method-select" aria-label="聚合方法">
-          <option value="grid">网格 grid</option>
-          <option value="dbscan">DBSCAN</option>
-        </select>
-        <label>格网m <input type="number" id="aggregate-cell" data-testid="aggregate-cell-input" value="200" style="width:80px"></label>
-      </div>
-      <div class="row">
-        <label>eps m <input type="number" id="aggregate-eps" data-testid="aggregate-eps-input" value="100" style="width:80px"></label>
-        <label>minPoints <input type="number" id="aggregate-min" data-testid="aggregate-min-input" value="3" style="width:70px"></label>
-        <button id="btn-aggregate" data-testid="aggregate-toggle-btn" type="button">显示聚合</button>
-      </div>
-      <div id="aggregate-result" data-testid="aggregate-result" class="note"></div>
-    </section>
-    <section>
-      <h2>导入 / 导出 GeoJSON</h2>
-      <div class="row">
-        <button id="btn-export" data-testid="export-btn" type="button">导出当前图层</button>
-        <input type="file" id="import-file" data-testid="import-file-input" accept=".json,.geojson,application/json">
-      </div>
-    </section>
-  </aside>
 </main>
 <footer id="status" data-testid="status-bar">就绪。填入 access_key 后刷新图层，或新建图层开始绘制。</footer>
 <script type="module" src="./dist/main.js"></script>

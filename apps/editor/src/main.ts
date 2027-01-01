@@ -6,7 +6,9 @@
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
-import { AtlasMap, ATLAS_MAP_CSS } from "@atlasforge/web";
+import {
+  AtlasMap, ATLAS_MAP_CSS, TOOL_CHECKLIST_CSS, mountToolChecklist,
+} from "@atlasforge/web";
 import {
   AtlasApiError, AtlasClient, layerSchemaFields,
   type AssetRecord, type AtlasFeature, type GeoJSONGeometry,
@@ -19,7 +21,7 @@ declare const __ATLAS_WORKER_FILE__: string;
 
 const KEY_STORAGE = "atlasforge.editor.accessKey";
 const styleEl = document.createElement("style");
-styleEl.textContent = ATLAS_MAP_CSS;
+styleEl.textContent = ATLAS_MAP_CSS + TOOL_CHECKLIST_CSS;
 document.head.appendChild(styleEl);
 
 const $ = <T extends HTMLElement>(id: string) =>
@@ -52,6 +54,51 @@ function describeError(error: unknown): string {
     return `API ${error.status} ${error.code}：${error.message}${hint}`;
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+// ---------- 侧栏：手风琴分组 / 移动抽屉 / 连接状态 ----------
+function expandGroup(name: string): void {
+  const section = document.querySelector<HTMLElement>(
+    `section.group[data-group="${name}"]`);
+  if (!section || section.classList.contains("open")) return;
+  section.classList.add("open");
+  section.querySelector(".group-head")?.setAttribute("aria-expanded", "true");
+}
+function initSidebar(): void {
+  document.querySelectorAll<HTMLElement>("section.group").forEach((section) => {
+    const head = section.querySelector<HTMLButtonElement>(".group-head")!;
+    head.addEventListener("click", () => {
+      const open = section.classList.toggle("open");
+      head.setAttribute("aria-expanded", String(open));
+    });
+  });
+  const sidebar = $("sidebar");
+  const backdrop = $("sidebar-backdrop");
+  const toggle = $("btn-sidebar-toggle") as HTMLButtonElement;
+  const setDrawer = (open: boolean) => {
+    sidebar.classList.toggle("open", open);
+    backdrop.classList.toggle("show", open);
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  toggle.addEventListener("click", () =>
+    setDrawer(!sidebar.classList.contains("open")));
+  $("btn-sidebar-close").addEventListener("click", () => setDrawer(false));
+  backdrop.addEventListener("click", () => setDrawer(false));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") setDrawer(false);
+  });
+}
+/** 移动端进入地图操作（绘制/点选）时收起抽屉，不遮地图主操作。 */
+function closeDrawerOnMobile(): void {
+  if (window.matchMedia("(max-width: 900px)").matches) {
+    $("sidebar").classList.remove("open");
+    $("sidebar-backdrop").classList.remove("show");
+    $("btn-sidebar-toggle").setAttribute("aria-expanded", "false");
+  }
+}
+function setConn(state: "idle" | "ok" | "err", text: string): void {
+  $("conn-status").textContent = text;
+  $("conn-dot").className = `conn-dot${state === "idle" ? "" : ` ${state}`}`;
 }
 
 // ---------- 状态 ----------
@@ -373,6 +420,11 @@ function renderLayerList(): void {
 }
 
 function renderFeatureList(): void {
+  const dirtyCount = features.filter((f) => f.dirty !== "clean").length +
+    deletedRefs.length;
+  const badge = $("dirty-badge");
+  badge.hidden = dirtyCount === 0;
+  badge.textContent = dirtyCount ? `未保存 ${dirtyCount}` : "";
   const ul = $("feature-list");
   if (!currentLayer) {
     ul.innerHTML = `<li style="cursor:default"><span class="meta">先选择图层</span></li>`;
@@ -488,6 +540,7 @@ function renderAssetList(): void {
 
 function selectFeature(localId: string | null): void {
   selectedLocalId = localId;
+  if (localId) expandGroup("properties");
   renderFeatures();
   renderFeatureList();
   renderPropertyForm();
@@ -497,6 +550,7 @@ function selectFeature(localId: string | null): void {
 async function refreshLayers(selectFirst = false): Promise<void> {
   try {
     layers = await client.listLayers();
+    setConn("ok", "已连接（access_key 有效）");
     renderLayerList();
     setStatus(`图层列表已刷新：${layers.length} 个`);
     if (selectFirst && layers.length && !currentLayer) {
@@ -507,6 +561,7 @@ async function refreshLayers(selectFirst = false): Promise<void> {
       renderLayerList();
     }
   } catch (error) {
+    setConn("err", "连接失败 / 密钥无效（见状态栏）");
     setStatus(`刷新图层失败：${describeError(error)}`, true);
   }
 }
@@ -516,6 +571,7 @@ async function selectLayer(layer: Layer): Promise<void> {
   $("current-layer-name").textContent = `${layer.name}（${layer.geometryType}）`;
   renderLayerList();
   updateDrawToolAvailability();
+  expandGroup("draw");
   await reloadFeatures();
   await refreshSnapshots();
 }
@@ -1137,6 +1193,7 @@ function setDrawMode(mode: DrawMode): void {
     $(id).classList.toggle("active", m === mode);
   }
   renderVertexMarkers();
+  if (mode !== "select") closeDrawerOnMobile();
   if (mode !== "select") {
     setStatus(mode === "place-asset"
       ? "点击地图摆放所选资产"
@@ -1156,6 +1213,7 @@ function addFeature(geometry: GeoJSONGeometry, properties: Record<string, unknow
   };
   features.push(feature);
   selectedLocalId = feature.localId;
+  expandGroup("properties");
   renderFeatures();
   renderFeatureList();
   renderPropertyForm();
@@ -1458,36 +1516,92 @@ async function main(): Promise<void> {
   const state = await atlas.ready();
   ensureEditLayers();
 
-  // 交互工具插件（独立插拔）：测量/导出/图层控制/Terra 绘制
+  // 插件清单（勾选激活）：12 工具全量，含 B 组四件，勾选持久化
   const toolsLogEl = $("tools-log");
   const toolsLog = (message: string) => {
     toolsLogEl.textContent = message;
     setStatus(message);
   };
-  const toolToggle = (btnId: string, toolId: string,
-    options: Record<string, unknown> = {}) => {
-    const btn = $(btnId) as HTMLButtonElement;
-    btn.addEventListener("click", () => {
-      void (async () => {
-        btn.disabled = true;
-        const status = await atlas.tools.toggle(toolId, options);
-        btn.disabled = false;
-        btn.classList.toggle("active", status.state === "enabled");
-        toolsLog(`工具 ${status.manifest.name} -> ${status.state}` +
-          (status.error ? `（${status.error}）` : ""));
-      })();
-    });
+  const ring: [number, number][] = [
+    [121.4965, 31.2415], [121.5005, 31.2425], [121.5045, 31.2405],
+    [121.5055, 31.2360], [121.5035, 31.2320], [121.4990, 31.2310],
+    [121.4955, 31.2340], [121.4965, 31.2415],
+  ];
+  const toolOptions: Record<string, Record<string, unknown>> = {
+    compare: { leftLabel: "当前底图", rightLabel: "对比底图（同源）" },
+    export: { filename: "atlasforge-editor" },
+    "layers-control": {
+      layers: [
+        { id: "editor-fill", label: "要素面" },
+        { id: "editor-line", label: "要素线" },
+        { id: "editor-circle", label: "要素点" },
+      ],
+    },
+    legend: {
+      targets: {
+        "editor-fill": "要素面", "editor-line": "要素线",
+        "editor-circle": "要素点",
+      },
+    },
+    temporal: {
+      interval: 1200,
+      frames: [
+        { title: "第 1 帧：要素面", layers: [
+          { id: "editor-fill", type: "fill", source: EDIT_SOURCE,
+            paint: { "fill-opacity": 0.45 } },
+        ] },
+        { title: "第 2 帧：要素线/点", layers: [
+          { id: "editor-line", type: "line", source: EDIT_SOURCE,
+            paint: { "line-opacity": 1 } },
+          { id: "editor-circle", type: "circle", source: EDIT_SOURCE,
+            paint: { "circle-opacity": 1 } },
+        ] },
+        { title: "第 3 帧：全部", layers: [
+          { id: "editor-fill", type: "fill", source: EDIT_SOURCE,
+            paint: { "fill-opacity": 0.45 } },
+          { id: "editor-line", type: "line", source: EDIT_SOURCE,
+            paint: { "line-opacity": 1 } },
+        ] },
+      ],
+    },
+    elevation: {
+      tileUrl: "/textures/huangshan-dem/{z}/{x}/{y}.png?v=20270102",
+      zoom: 13,
+      bbox: [118.125, 30.069, 118.213, 30.145],
+    },
+    "route-snapper": {
+      network: {
+        type: "FeatureCollection",
+        features: [{
+          type: "Feature", properties: { name: "陆家嘴环路（演示路网）" },
+          geometry: { type: "LineString", coordinates: ring },
+        }],
+      },
+    },
+    "style-switcher": {
+      styles: [
+        { id: "light", name: "浅色底图", styleUrl: "/basemap/style.json" },
+        { id: "dark", name: "深色底图", styleUrl: "/basemap/style-dark.json" },
+      ],
+    },
   };
-  toolToggle("btn-tool-measures", "measures");
-  toolToggle("btn-tool-export", "export", { filename: "atlasforge-editor" });
-  toolToggle("btn-tool-layers", "layers-control", {
-    layers: [
-      { id: "editor-fill", label: "要素面" },
-      { id: "editor-line", label: "要素线" },
-      { id: "editor-circle", label: "要素点" },
-    ],
+  const checklist = mountToolChecklist(
+    atlas, $("tool-checklist"), {
+      storageKey: "atlasforge.editor.tools.checked",
+      optionsFor: (id) => toolOptions[id] ?? {},
+      onLog: toolsLog,
+    });
+  void checklist.restore();
+  $("btn-fly-huangshan").addEventListener("click", () => {
+    atlas.map.flyTo({ center: [118.169, 30.107], zoom: 12.5, duration: 1200 });
+    closeDrawerOnMobile();
+    toolsLog("已飞到黄山 DEM 范围，勾选「高程查询」后点击地图查高程");
   });
-  toolToggle("btn-tool-draw", "draw");
+  $("btn-fly-lujiazui").addEventListener("click", () => {
+    atlas.map.flyTo({ center: [121.5005, 31.2365], zoom: 14.5, duration: 1200 });
+    closeDrawerOnMobile();
+    toolsLog("已回陆家嘴");
+  });
   atlas.on("tool:event", ({ id, event, payload }) => {
     if (id !== "draw" || event !== "draw:finish") return;
     const data = payload as {
@@ -1541,15 +1655,23 @@ async function main(): Promise<void> {
   setStatus(`地图就绪：basemap=${state.basemap} worker=${state.worker}。` +
     (accessKey ? "已载入保存的 key，刷新图层中…" : "填入 access_key 后开始。"));
 
+  initSidebar();
   // 密钥
   const keyInput = $("access-key") as HTMLInputElement;
   keyInput.value = accessKey;
+  if (accessKey) {
+    setConn("idle", "已保存密钥，连接确认中…");
+  } else {
+    setConn("idle", "未填写 access_key");
+    ($("conn-details") as HTMLDetailsElement).open = true;
+  }
   $("btn-save-key").addEventListener("click", () => {
     accessKey = keyInput.value.trim();
     if (accessKey) localStorage.setItem(KEY_STORAGE, accessKey);
     else localStorage.removeItem(KEY_STORAGE);
     client = new AtlasClient({ baseUrl: "", accessKey: accessKey || undefined });
     atlas.setAccessKey(accessKey || undefined);
+    setConn("idle", accessKey ? "已保存密钥，连接确认中…" : "未填写 access_key");
     setStatus(accessKey ? "密钥已保存到本机 localStorage，刷新图层/资产…" : "密钥已清除");
     void refreshLayers(true);
     void refreshAssets();
@@ -1562,6 +1684,7 @@ async function main(): Promise<void> {
     localStorage.removeItem(KEY_STORAGE);
     client = new AtlasClient({ baseUrl: "" });
     atlas.setAccessKey(undefined);
+    setConn("idle", "未填写 access_key");
     setStatus("密钥已清除（localStorage 已移除）");
   });
 

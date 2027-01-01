@@ -31,8 +31,11 @@
   aside section { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }
   aside h2 { font-size: 13px; margin: 0 0 8px; color: #374151; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button { padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+  button { min-height: 40px; padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
   button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  details.note-details { margin-top: 8px; }
+  details.note-details summary { font-size: 12px; color: #6b7280; cursor: pointer; min-height: 28px; }
   label.chk { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
   #results { font-size: 13px; min-height: 44px; }
   #results .empty { color: #9ca3af; }
@@ -72,6 +75,18 @@
         <button id="btn-api" type="button">查底图清单(API)</button>
       </div>
       <p style="font-size:12px;color:#6b7280;margin:8px 0 0">点选标注/路径/区域，或开启框选后拖拽画框。access_key 可经 URL 参数 <code>?access_key=</code> 传入（只读低配额）。</p>
+    </section>
+    <section id="tools-section">
+      <h2>插件清单（勾选激活）</h2>
+      <div id="tool-checklist" data-testid="tool-checklist"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="btn-tool-fail" data-testid="tool-fail-btn" type="button">模拟单插件加载失败</button>
+      </div>
+      <details class="note-details">
+        <summary>说明</summary>
+        <p style="font-size:12px;color:#6b7280;margin:6px 0 0">勾选即激活、取消即停用清理，勾选保存在本机浏览器、刷新自动恢复。每工具独立 chunk 懒加载，单插件失败隔离明示，不影响地图与其它工具。高程为黄山 DEM（飞到黄山后点击查值，范围外明示无数据）；沿路吸附用陆家嘴环路演示路网（非导航数据）。绘制选 Terra Draw（Geoman 落选）；图层控制/鹰眼为自研等价（见 docs/PLUGINS.md）。</p>
+      </details>
+      <div id="tools-log" data-testid="tools-log" style="max-height:140px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">工具日志：勾选上方插件逐个激活/停用。</div>
     </section>
     <section>
       <h2>图层演示（第 1 期）</h2>
@@ -151,16 +166,6 @@
       </div>
       <p style="font-size:12px;color:#6b7280;margin:8px 0 0">黄山 DEM（terrarium 编码，z10–13）与 hillshade 为真实公开地形样例（AWS Terrain Tiles / SRTM，须署名），同源 /textures/ 供给、断网可开；开启后自动飞到黄山区域。影像开关真实查 API 纹理清单：无影像包时明示不加载，不造假图层。</p>
       <div id="tex-log" data-testid="tex-log" style="max-height:120px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">纹理日志：勾选地形/山体阴影加载黄山样例。</div>
-    </section>
-    <section id="tools-section">
-      <h2>交互工具插件（独立插拔）</h2>
-      <div class="row" id="tool-buttons" data-testid="tool-buttons"></div>
-      <div class="row">
-        <button id="btn-tools-off" data-testid="tools-off-btn" type="button">全部停用</button>
-        <button id="btn-tool-fail" data-testid="tool-fail-btn" type="button">模拟单插件加载失败</button>
-      </div>
-      <p style="font-size:12px;color:#6b7280;margin:8px 0 0">每工具独立 chunk 懒加载、单独开关/卸载，停用清理图层/控件/监听；单插件失败隔离明示，不影响地图与其它工具。绘制选 Terra Draw（Geoman 落选）；图层控制/鹰眼为自研等价（第三方兼容/境外问题，见 docs/PLUGINS.md）。</p>
-      <div id="tools-log" data-testid="tools-log" style="max-height:140px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin-top:8px">工具日志：点上方按钮逐个启用/停用。</div>
     </section>
     <section>
       <h2>点选 / 框选结果</h2>

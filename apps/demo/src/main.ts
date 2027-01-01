@@ -5,7 +5,8 @@
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
-  AtlasMap, ATLAS_MAP_CSS, loadRasterLayer, loadTerrainLayer,
+  AtlasMap, ATLAS_MAP_CSS, TOOL_CHECKLIST_CSS, loadRasterLayer,
+  loadTerrainLayer, mountToolChecklist,
   removeRasterLayer, type RasterMapLike,
 } from "@atlasforge/web";
 import {
@@ -18,7 +19,7 @@ import {
 declare const __ATLAS_WORKER_FILE__: string;
 
 const styleEl = document.createElement("style");
-styleEl.textContent = ATLAS_MAP_CSS;
+styleEl.textContent = ATLAS_MAP_CSS + TOOL_CHECKLIST_CSS;
 document.head.appendChild(styleEl);
 
 const banner = document.getElementById("banner")!;
@@ -258,40 +259,17 @@ async function main(): Promise<void> {
       ],
     },
   };
-  const toolButtonsEl = document.getElementById("tool-buttons")!;
-  const toolButtons = new Map<string, HTMLButtonElement>();
-  for (const status of atlas.tools.list()) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.dataset.testid = `tool-${status.manifest.id}-btn`;
-    btn.dataset.toolId = status.manifest.id;
-    btn.textContent = status.manifest.name;
-    btn.title = `${status.manifest.description ?? ""}（${status.manifest.dependencies.join(", ")}）`;
-    btn.addEventListener("click", () => {
-      void (async () => {
-        btn.disabled = true;
-        const next = await atlas.tools.toggle(
-          status.manifest.id, toolOptions[status.manifest.id] ?? {});
-        btn.disabled = false;
-        toolsLog(`工具 ${next.manifest.name} -> ${next.state}` +
-          (next.error ? `（${next.error}）` : ""));
-      })();
+  const checklist = mountToolChecklist(
+    atlas, document.getElementById("tool-checklist")!, {
+      storageKey: "atlasforge.demo.tools.checked",
+      optionsFor: (id) => toolOptions[id] ?? {},
+      onLog: toolsLog,
     });
-    toolButtons.set(status.manifest.id, btn);
-    toolButtonsEl.appendChild(btn);
-  }
-  atlas.on("tool:state", ({ id, state, error }) => {
-    const btn = toolButtons.get(id);
-    if (btn) btn.classList.toggle("active", state === "enabled");
-    toolsLog(`tool:state ${id}=${state}${error ? ` ${error}` : ""}`);
-  });
   atlas.on("tool:event", ({ id, event, payload }) => {
     toolsLog(`tool:event ${id}:${event} ${JSON.stringify(payload)?.slice(0, 160) ?? ""}`);
   });
-  document.getElementById("btn-tools-off")!.addEventListener("click", () => {
-    atlas.tools.disableAll();
-    toolsLog("全部工具已停用，地图继续正常（可拖拽缩放验证）");
-  });
+  // 刷新恢复上次勾选（逐个激活，失败行内明示）
+  void checklist.restore();
   document.getElementById("btn-tool-fail")!.addEventListener("click", () => {
     void (async () => {
       if (!atlas.tools.get("fail-demo")) {
