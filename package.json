@@ -16,6 +16,7 @@
     "packages/core",
     "packages/web",
     "packages/mobile",
+    "apps/landing",
     "apps/demo",
     "apps/editor",
     "services/api"

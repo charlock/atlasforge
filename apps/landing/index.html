@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AtlasForge 舆图工坊 · 私有化地图服务</title>
+<meta name="description" content="AtlasForge（舆图工坊）：离线底图、图层编辑、拓扑计算、轨迹跟踪与真三维场景，一套私有化部署，同源供给、零境外请求。">
+<link rel="icon" type="image/svg+xml" href="./__LOGO_SVG__">
+<link rel="icon" type="image/png" sizes="32x32" href="./__FAVICON_32__">
+<link rel="apple-touch-icon" sizes="180x180" href="./__APPLE_TOUCH__">
+<link rel="icon" type="image/png" sizes="192x192" href="./__ICON_192__">
+<link rel="icon" type="image/png" sizes="512x512" href="./__ICON_512__">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AtlasForge 舆图工坊 · 把整张地图，装进自己的机房">
+<meta property="og:description" content="离线底图、图层编辑、拓扑计算、轨迹跟踪与真三维，一套私有化部署。">
+<meta property="og:image" content="https://maps.satank.cn/__OG_IMAGE__">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+/* 旧 demo 深链兼容：根路径带 access_key/style 参数时直达演示页 */
+(function(){var p=new URLSearchParams(location.search);
+if(p.has("access_key")||p.has("style"))location.replace("/demo/"+location.search+location.hash);})();
+</script>
+<style>
+:root{--ink:#0a1f44;--ink2:#0d2a5c;--blue:#1565d8;--sky:#38bdf8;--amber:#f59e0b;
+--paper:#f4f7fc;--text:#10233f;--muted:#52637c;--line:#dbe4f2;--green:#15803d;
+--radius:20px;--shadow:0 24px 60px rgba(4,18,46,.35)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+color:var(--text);background:var(--paper);line-height:1.65;overflow-x:hidden}
+a{color:inherit}:focus-visible{outline:3px solid var(--sky);outline-offset:2px;border-radius:6px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+header{position:fixed;inset:0 0 auto;z-index:50;transition:background .3s,box-shadow .3s}
+header .bar{display:flex;align-items:center;gap:14px;padding:16px 24px;max-width:1180px;margin:0 auto;transition:padding .3s}
+header.scrolled{background:rgba(8,26,58,.82);backdrop-filter:blur(14px);box-shadow:0 8px 30px rgba(4,18,46,.35)}
+header.scrolled .bar{padding-top:10px;padding-bottom:10px}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:700;font-size:18px}
+.brand img{width:34px;height:34px;display:block}
+.brand small{font-weight:400;color:#b9cdf0;font-size:13px}
+nav{margin-left:auto;display:flex;gap:22px;align-items:center}
+nav a{color:#d7e4fa;text-decoration:none;font-size:14.5px}
+nav a:hover{color:#fff}
+.btn{display:inline-block;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15.5px;
+transition:transform .2s,box-shadow .2s,background .2s}
+.btn:hover{transform:translateY(-2px)}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 10px 28px rgba(21,101,216,.45)}
+.btn-primary:hover{background:#1b74ee}
+.btn-ghost{border:1.5px solid rgba(255,255,255,.55);color:#fff;background:rgba(255,255,255,.06);backdrop-filter:blur(8px)}
+.btn-sm{padding:8px 18px;font-size:14px}
+.hero{position:relative;background:radial-gradient(1100px 600px at 85% -10%,#1d4e9e 0%,transparent 55%),
+linear-gradient(160deg,#081a3a 0%,var(--ink) 55%,var(--ink2) 100%);color:#fff;overflow:hidden}
+.hero .grid-bg{position:absolute;inset:0;opacity:.5;pointer-events:none;
+background-image:linear-gradient(rgba(56,189,248,.10) 1px,transparent 1px),
+linear-gradient(90deg,rgba(56,189,248,.10) 1px,transparent 1px);background-size:56px 56px;
+mask-image:radial-gradient(900px 620px at 70% 30%,#000 30%,transparent 78%)}
+.hero .contours{position:absolute;right:-160px;top:-120px;width:640px;height:640px;opacity:.35;pointer-events:none}
+.hero-in{position:relative;display:grid;grid-template-columns:1fr 1.05fr;gap:48px;align-items:center;
+padding:148px 24px 84px;max-width:1180px;margin:0 auto}
+.eyebrow{display:inline-block;padding:5px 14px;border:1px solid rgba(56,189,248,.5);border-radius:999px;
+color:#a8dcfd;font-size:13px;letter-spacing:.06em;background:rgba(56,189,248,.08)}
+h1{font-size:clamp(40px,5.6vw,68px);line-height:1.16;margin:22px 0 18px;font-weight:800;letter-spacing:.01em}
+h1 .hl{color:var(--sky)}
+.lede{font-size:17.5px;color:#c9d9f4;max-width:34em;margin:0 0 32px}
+.cta-row{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.cta-note{font-size:13px;color:#93aed8;margin-top:14px}
+.hero-visual{position:relative;perspective:1200px}
+.shot{border-radius:var(--radius);overflow:hidden;border:1px solid rgba(255,255,255,.28);
+box-shadow:var(--shadow);transform:rotateY(-4deg) rotateX(2deg);transition:transform .5s ease;background:#0d2a5c}
+.shot img{display:block;width:100%;height:auto}
+.chip{position:absolute;padding:8px 16px;border-radius:999px;font-size:13.5px;font-weight:600;color:#eaf3ff;
+background:rgba(13,42,92,.55);border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(12px);
+box-shadow:0 10px 26px rgba(4,18,46,.4)}
+.chip b{color:var(--sky)}
+.chip-a{left:-18px;top:26px}.chip-b{right:-10px;bottom:64px}.chip-c{left:24px;bottom:-16px}
+.chip-c b{color:var(--amber)}
+.trust{background:#fff;border-bottom:1px solid var(--line)}
+.trust .wrap{display:grid;grid-template-columns:repeat(5,1fr);gap:16px;padding-top:30px;padding-bottom:30px;text-align:center}
+.trust .num{font-size:30px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.trust .num em{font-style:normal;color:var(--blue)}
+.trust .cap{font-size:13px;color:var(--muted)}
+section{padding:88px 0}
+.sec-head{max-width:720px;margin-bottom:44px}
+.sec-head .kicker{color:var(--blue);font-weight:700;font-size:13.5px;letter-spacing:.14em}
+h2{font-size:clamp(30px,3.6vw,40px);margin:10px 0 12px;color:var(--ink);line-height:1.25}
+.sec-head p{color:var(--muted);margin:0;font-size:16.5px}
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:18px}
+.card{position:relative;background:#fff;border:1px solid var(--line);border-radius:var(--radius);
+padding:28px;overflow:hidden;transition:transform .25s,box-shadow .25s}
+.card:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(16,35,63,.12)}
+.card::before{content:"";position:absolute;inset:0;opacity:0;transition:opacity .3s;pointer-events:none;
+background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),rgba(56,189,248,.16),transparent 65%)}
+.card:hover::before{opacity:1}
+.card.lg{grid-column:span 3}.card.md{grid-column:span 2}
+.card h3{margin:14px 0 8px;font-size:20px;color:var(--ink)}
+.card p{margin:0;color:var(--muted);font-size:15px}
+.card .ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;
+background:linear-gradient(140deg,#e3efff,#cfe6ff);color:var(--blue)}
+.card .ico svg{width:24px;height:24px}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;vertical-align:2px;margin-left:8px}
+.badge-live{background:#dcfce7;color:var(--green)}
+.badge-limit{background:#fef3c7;color:#92400e}
+.badge-unv{background:#e5e7eb;color:#4b5563}
+.dark{background:linear-gradient(170deg,#081a3a,var(--ink2));color:#e7effc}
+.dark h2{color:#fff}.dark .sec-head p{color:#b9cdf0}
+.act{display:grid;grid-template-columns:1fr 1.15fr;gap:52px;align-items:center;margin-bottom:76px}
+.act:last-child{margin-bottom:0}
+.act.flip .act-text{order:2}
+.act h3{font-size:27px;margin:0 0 12px;color:#fff}
+.act p{color:#c9d9f4;margin:0 0 14px}
+.act ul{margin:0;padding-left:20px;color:#b9cdf0}
+.act li{margin:6px 0}
+.act .shot{transform:none}
+.compare{position:relative;border-radius:var(--radius);overflow:hidden;border:1px solid rgba(255,255,255,.28);box-shadow:var(--shadow)}
+.compare img{display:block;width:100%;height:auto}
+.compare .top{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split,50%)) 0 0)}
+.compare .top img{width:100%;height:100%;object-fit:cover}
+.compare input[type=range]{position:absolute;inset:auto 0 14px;width:calc(100% - 40px);margin:0 20px;accent-color:var(--sky);height:28px;cursor:ew-resize}
+.compare .tag{position:absolute;top:14px;padding:4px 12px;border-radius:999px;font-size:12.5px;font-weight:700;
+background:rgba(8,26,58,.65);color:#fff;backdrop-filter:blur(8px)}
+.tag-l{left:14px}.tag-r{right:14px}
+.scenes{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.arch{display:grid;grid-template-columns:1.1fr 1fr;gap:52px;align-items:center}
+.arch-diagram{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:26px}
+.arch-diagram svg{width:100%;height:auto;display:block}
+pre.code{background:#0b1e42;color:#d7e4fa;border-radius:var(--radius);padding:26px;overflow-x:auto;
+font:13.5px/1.75 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0}
+pre.code .cm{color:#7d97c4}pre.code .st{color:#7dd3fc}pre.code .kw{color:#fbbf24}
+.copy-row{display:flex;justify-content:flex-end;margin-top:12px}
+.btn-copy{background:#fff;border:1.5px solid var(--line);color:var(--ink);padding:8px 18px;border-radius:999px;
+font-weight:600;cursor:pointer;font-size:14px}
+.btn-copy:hover{border-color:var(--blue);color:var(--blue)}
+.status-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.status-col{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:26px}
+.status-col h3{margin:0 0 14px;font-size:17px;color:var(--ink)}
+.status-col ul{margin:0;padding-left:19px;color:var(--muted);font-size:14.5px}
+.status-col li{margin:8px 0}
+.final{background:radial-gradient(800px 420px at 50% -10%,#1d4e9e,transparent 60%),
+linear-gradient(160deg,#081a3a,var(--ink2));color:#fff;text-align:center}
+.final h2{color:#fff}
+.final p{color:#c9d9f4;max-width:38em;margin:0 auto 30px}
+footer{background:#060f26;color:#93aed8;font-size:13.5px;padding:34px 0}
+footer .wrap{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+footer a{color:#c9d9f4;text-decoration:none}footer a:hover{color:#fff}
+footer .sp{margin-left:auto}
+.rise{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s ease}
+.rise.in{opacity:1;transform:none}
+.hero .rise{transition-duration:.6s}
+@media (max-width:1023px){
+ .hero-in{grid-template-columns:1fr;padding-top:126px}
+ .act,.arch{grid-template-columns:1fr;gap:30px}.act.flip .act-text{order:0}
+ .bento .card.lg,.bento .card.md{grid-column:span 3}
+ .scenes,.status-grid{grid-template-columns:1fr}
+ .trust .wrap{grid-template-columns:repeat(3,1fr)}
+ nav a:not(.btn){display:none}
+}
+@media (max-width:639px){
+ section{padding:60px 0}
+ .bento .card.lg,.bento .card.md{grid-column:span 6}
+ .trust .wrap{grid-template-columns:repeat(2,1fr)}
+ .cta-row .btn{flex:1;text-align:center}
+ .chip-a{left:6px}.chip-b{right:6px}
+ .brand small{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+ html{scroll-behavior:auto}
+ *,*::before,*::after{transition:none!important;animation:none!important}
+ .rise{opacity:1;transform:none}
+ .shot{transform:none}
+}
+</style>
+</head>
+<body>
+<header id="topbar">
+  <div class="bar">
+    <a class="brand" href="/" aria-label="AtlasForge 首页">
+      <img src="./__LOGO_SVG__" alt="" width="34" height="34">AtlasForge<small>舆图工坊</small>
+    </a>
+    <nav aria-label="主导航">
+      <a href="#capabilities">能力</a><a href="#story">叙事</a><a href="#scenes">场景</a>
+      <a href="#architecture">架构</a><a href="#status">状态</a>
+      <a class="btn btn-primary btn-sm" href="/demo/" data-testid="cta-demo-nav">打开演示</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="grid-bg" aria-hidden="true"></div>
+  <svg class="contours" viewBox="0 0 640 640" aria-hidden="true" fill="none" stroke="#38bdf8" stroke-width="1">
+    <circle cx="320" cy="320" r="70"/><circle cx="320" cy="320" r="130"/><circle cx="320" cy="320" r="195"/>
+    <circle cx="320" cy="320" r="265"/><circle cx="320" cy="320" r="335"/>
+    <path d="M0 320h640M320 0v640" stroke-dasharray="3 7"/>
+  </svg>
+  <div class="hero-in">
+    <div>
+      <span class="eyebrow rise">私有化地图服务 · 开源引擎 + 自研服务层</span>
+      <h1 class="rise">把整张地图，<br>装进<span class="hl">自己的机房</span></h1>
+      <p class="lede rise">AtlasForge（舆图工坊）提供离线底图、图层编辑、拓扑计算、轨迹跟踪与真三维场景，Web 与移动 SDK 共用同一套 Scene 协议，全部同源供给、零境外请求。</p>
+      <div class="cta-row rise">
+        <a class="btn btn-primary" href="/demo/" data-testid="cta-demo">打开在线演示</a>
+        <a class="btn btn-ghost" href="/editor/" data-testid="cta-editor">进入编辑器</a>
+      </div>
+      <p class="cta-note rise">演示为真实部署环境，非效果图；编辑器写操作需 access_key。</p>
+    </div>
+    <div class="hero-visual rise">
+      <div class="shot" id="hero-shot">
+        <img src="./__HERO_DEMO__" alt="AtlasForge 演示页真实截图：陆家嘴同源底图、中文标注与场景对象" width="1280" height="823" fetchpriority="high">
+      </div>
+      <span class="chip chip-a"><b>离线包</b> PMTiles 同源供给</span>
+      <span class="chip chip-b"><b>拓扑计算</b> PostGIS 真算</span>
+      <span class="chip chip-c"><b>3D Tiles</b> 真三维懒加载</span>
+    </div>
+  </div>
+</div>
+
+<div class="trust" aria-label="可核查数字">
+  <div class="wrap">
+    <div><div class="num"><span data-count="4">0</span><em> 期</em></div><div class="cap">0–3 期已上线</div></div>
+    <div><div class="num"><span data-count="165">0</span><em> 项</em></div><div class="cap">自动化单测全过</div></div>
+    <div><div class="num"><span data-count="5">0</span><em> 容器</em></div><div class="cap">单机 Compose 部署</div></div>
+    <div><div class="num"><span data-count="0">0</span><em> 境外</em></div><div class="cap">运行时境外请求</div></div>
+    <div><div class="num">1.36<em>MB</em></div><div class="cap">Cesium gzip，懒加载不进首屏</div></div>
+  </div>
+</div>
+
+<section id="capabilities">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <span class="kicker">CAPABILITIES</span>
+      <h2>一套服务，六块能力</h2>
+      <p>每块能力都标注真实状态：已上线、受限明示或未验证，不把路线图写成已完成。</p>
+    </div>
+    <div class="bento">
+      <article class="card lg rise">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14"/></svg></div>
+        <h3>离线底图<span class="badge badge-live">已上线</span></h3>
+        <p>离线地图获取工具按区域取数、Planetiler 真切 PMTiles，与样式、中文 glyph 字体、图标成套打包发布；同源供给，断网可开，来源与署名登记在清单里。</p>
+      </article>
+      <article class="card lg rise">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 21 8v8l-9 5-9-5V8l9-5Zm0 0v18M3 8l9 5 9-5"/></svg></div>
+        <h3>真三维<span class="badge badge-live">已上线</span></h3>
+        <p>CesiumJS 懒加载独立 chunk，3D Tiles 与 glTF 真模型，2D/3D 共用同一份 Scene；纹理贴图工具可把影像与 DEM 切片离线部署为地形图层。</p>
+      </article>
+      <article class="card md rise">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z"/></svg></div>
+        <h3>图层编辑器<span class="badge badge-live">已上线</span></h3>
+        <p>点线面绘制、属性表单、园区/景区模板、图标组与 glTF 资产登记，不可变快照发布与回滚。</p>
+      </article>
+      <article class="card md rise">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8 16.5 15.5 8M6 15.5V8a2 2 0 0 1 2-2h7.5" stroke-dasharray="3 3"/></svg></div>
+        <h3>拓扑计算<span class="badge badge-live">已上线</span></h3>
+        <p>PostGIS 真算空间关系、缓冲、最近邻与围栏判定；路网最短路径为后端 Dijkstra、等时圈为近似，响应中明示口径。</p>
+      </article>
+      <article class="card md rise">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19c4-1 3-6 7-7s3-5 9-6"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="6" r="2"/></svg></div>
+        <h3>轨迹跟踪<span class="badge badge-live">已上线</span></h3>
+        <p>轨迹上报真实采样不插值、gap 分段明示，围栏进出事件经 SSE 推送，SDK 回放按采样时刻推进。</p>
+      </article>
+      <article class="card md rise">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></div>
+        <h3>富资源与移动 SDK<span class="badge badge-unv">真机未验证</span></h3>
+        <p>酒店、景点等分类 schema 注册与空间筛选已上线；移动 SDK 核心 API 已交付，绑定库真机三项实测尚未完成。</p>
+      </article>
+      <article class="card md rise">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>授权与隔离<span class="badge badge-live">已上线</span></h3>
+        <p>access_key 只存哈希，scope、配额、审计齐全，未映射端点默认拒绝，跨租户一律 404 不泄露。</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="dark" id="story">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <span class="kicker" style="color:var(--sky)">STORY</span>
+      <h2>从底图到真三维，三幕看完</h2>
+      <p>以下均为本服务真实部署的界面截图。</p>
+    </div>
+    <div class="act">
+      <div class="act-text rise">
+        <h3>第一幕 · 底图在自己手里</h3>
+        <p>离线包由 PMTiles、样式、glyph 字体与图标组成，构建期获取、运行时零境外请求。中文标注字体自生成，道路与地名真实渲染。</p>
+        <ul><li>区域估算 → 取数 → 切包 → 校验 → 发布，任务进度可见</li><li>清单含覆盖、层级、校验和与 OSM 署名</li></ul>
+      </div>
+      <div class="shot rise"><img src="./__SCENE_OFFLINE__" alt="离线工具真实截图：底图包清单与地形开关" width="1100" height="688" loading="lazy"></div>
+    </div>
+    <div class="act flip">
+      <div class="act-text rise">
+        <h3>第二幕 · 数据自己管</h3>
+        <p>编辑器里建图层、画要素、填属性、发布快照，全部落库 PostGIS；聚合在后端真算，展示聚合与统计口径分开标注。</p>
+        <ul><li>乐观锁防并发覆盖，历史可追溯</li><li>快照不可变，发布与回滚有据可查</li></ul>
+      </div>
+      <div class="shot rise"><img src="./__SCENE_EDITOR__" alt="图层编辑器真实截图" width="1100" height="688" loading="lazy"></div>
+    </div>
+    <div class="act">
+      <div class="act-text rise">
+        <h3>第三幕 · 从平面到真三维</h3>
+        <p>同一份 Scene 在 MapLibre 里是标注与拉伸体块，切到 Cesium 就是 glTF 真模型与 3D Tiles。拖动滑杆对比两种引擎。</p>
+        <ul><li>Cesium 懒加载，不拖慢首屏</li><li>无 ion token，椭球地形明示，不冒充真实地形</li></ul>
+      </div>
+      <div class="compare rise" id="compare">
+        <img src="./__SCENE_3D__" alt="真三维视图真实截图：陆家嘴 3D Tiles 体块" width="1100" height="707" loading="lazy">
+        <div class="top"><img src="./__HERO_DEMO__" alt="二维底图视图真实截图" width="1280" height="823" loading="lazy"></div>
+        <span class="tag tag-l">2D 底图</span><span class="tag tag-r">3D Tiles</span>
+        <input type="range" id="compare-range" min="4" max="96" value="50" aria-label="对比 2D 与 3D 视图的分割位置">
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="scenes">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <span class="kicker">SCENES</span>
+      <h2>为这些场景而建</h2>
+      <p>模板与能力均已具备；这里不编造客户案例。</p>
+    </div>
+    <div class="scenes">
+      <article class="card rise"><h3>园区</h3><p>园区模板建图层，建筑、路网与围栏统一管理，轨迹进出事件实时推送，资产模型三维摆放。</p></article>
+      <article class="card rise"><h3>景区</h3><p>景区模板加景点富资源分类，DEM 地形与山体阴影离线部署，导览标注中文渲染。</p></article>
+      <article class="card rise"><h3>物流轨迹</h3><p>车辆轨迹上报不插值、断点明示，围栏判定带滞回与最短停留，路网路径与等时圈辅助调度。</p></article>
+    </div>
+  </div>
+</section>
+
+<section id="architecture" style="background:#fff;border-block:1px solid var(--line)">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <span class="kicker">ARCHITECTURE</span>
+      <h2>私有化部署，数据不出内网</h2>
+      <p>单机 Compose 五容器，程序与数据目录 bind mount，内部服务不发布宿主机端口。</p>
+    </div>
+    <div class="arch">
+      <div class="arch-diagram rise" role="img" aria-label="部署拓扑：浏览器经网关访问 API、Martin 瓦片、PostGIS 与 RustFS，内部服务不对外发布端口">
+        <svg viewBox="0 0 560 300" font-family="inherit">
+          <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1565d8"/></marker></defs>
+          <g font-size="14" fill="#10233f" text-anchor="middle">
+            <rect x="10" y="118" width="104" height="64" rx="14" fill="#e3efff" stroke="#b9d2f5"/>
+            <text x="62" y="146" font-weight="700">浏览器</text><text x="62" y="166" fill="#52637c" font-size="12">Web / 移动 SDK</text>
+            <rect x="168" y="118" width="104" height="64" rx="14" fill="#0a1f44"/>
+            <text x="220" y="146" font-weight="700" fill="#fff">网关</text><text x="220" y="166" fill="#b9cdf0" font-size="12">同源供给 · 指纹缓存</text>
+            <rect x="330" y="18" width="200" height="52" rx="14" fill="#f4f7fc" stroke="#dbe4f2"/>
+            <text x="430" y="41" font-weight="700">API 服务</text><text x="430" y="59" fill="#52637c" font-size="12">图层 · 拓扑 · 轨迹 · 授权</text>
+            <rect x="330" y="92" width="200" height="52" rx="14" fill="#f4f7fc" stroke="#dbe4f2"/>
+            <text x="430" y="115" font-weight="700">Martin</text><text x="430" y="133" fill="#52637c" font-size="12">PMTiles 瓦片供给</text>
+            <rect x="330" y="166" width="200" height="52" rx="14" fill="#f4f7fc" stroke="#dbe4f2"/>
+            <text x="430" y="189" font-weight="700">PostGIS</text><text x="430" y="207" fill="#52637c" font-size="12">唯一空间数据底座</text>
+            <rect x="330" y="240" width="200" height="52" rx="14" fill="#f4f7fc" stroke="#dbe4f2"/>
+            <text x="430" y="263" font-weight="700">RustFS</text><text x="430" y="281" fill="#52637c" font-size="12">资产与纹理对象存储</text>
+            <path d="M114 150h46" stroke="#1565d8" stroke-width="2" marker-end="url(#ar)"/>
+            <path d="M272 138 C300 110 300 60 322 46" fill="none" stroke="#1565d8" stroke-width="2" marker-end="url(#ar)"/>
+            <path d="M272 150h50" stroke="#1565d8" stroke-width="2" marker-end="url(#ar)"/>
+            <path d="M272 164 C300 185 300 188 322 192" fill="none" stroke="#1565d8" stroke-width="2" marker-end="url(#ar)"/>
+            <path d="M272 176 C300 230 300 252 322 264" fill="none" stroke="#1565d8" stroke-width="2" marker-end="url(#ar)"/>
+          </g>
+        </svg>
+      </div>
+      <div class="rise">
+        <h3 style="font-size:22px;color:var(--ink);margin:0 0 12px">开发者接入</h3>
+        <p style="color:var(--muted);margin:0 0 18px">access_key 鉴权，scope 与配额按 key 控制，拒绝也落审计。下面是真实 API 形态：</p>
+        <pre class="code" id="code-sample"><span class="cm"># 查底图清单（scope: basemap:read）</span>
+curl https://maps.satank.cn/api/v1/basemap/packages \
+  -H <span class="st">"Authorization: Bearer &lt;access_key&gt;"</span>
+
+<span class="cm"># 拓扑真算：点是否在面内（scope: topology:run）</span>
+curl -X POST https://maps.satank.cn/api/v1/topology/contains \
+  -H <span class="st">"Authorization: Bearer &lt;access_key&gt;"</span> \
+  -H <span class="st">"Content-Type: application/json"</span> \
+  -d <span class="st">'{"a":&lt;Polygon&gt;,"b":&lt;Point&gt;}'</span></pre>
+        <div class="copy-row"><button class="btn-copy" id="btn-copy" type="button">复制代码</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="status">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <span class="kicker">STATUS</span>
+      <h2>状态与边界，如实说</h2>
+      <p>受限与未验证项写在门面上，和推进面板同一口径，随批次同步。</p>
+    </div>
+    <div class="status-grid">
+      <div class="status-col rise">
+        <h3><span class="badge badge-live" style="margin:0">已上线</span></h3>
+        <ul>
+          <li>0–3 期：底图、数据与编辑器、拓扑与轨迹、真三维与移动 SDK 核心</li>
+          <li>离线地图获取与纹理贴图离线部署两工具</li>
+          <li>中文 glyph 字体自生成，标注真实渲染</li>
+          <li>access_key 授权、审计与租户隔离</li>
+        </ul>
+      </div>
+      <div class="status-col rise">
+        <h3><span class="badge badge-limit" style="margin:0">受限明示</span></h3>
+        <ul>
+          <li>路网无 pgRouting：后端 Dijkstra + 静态速度估算，等时圈为近似</li>
+          <li>Cesium 真地形需 quantized-mesh，现为椭球明示降级</li>
+          <li>容器内切包缺 JDK，明示失败；宿主机 CLI 可真切</li>
+          <li>韩文标注未覆盖；影像无授权不进包</li>
+        </ul>
+      </div>
+      <div class="status-col rise">
+        <h3><span class="badge badge-unv" style="margin:0">未验证</span></h3>
+        <ul>
+          <li>移动绑定库真机三项：PMTiles 本地源、离线查询、千级标注帧率</li>
+          <li>全国/省级大包切包与 Martin 热加载</li>
+          <li>真实 GPU 与移动端三维帧率</li>
+          <li>地图数据授权与大陆合规另行处理</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap rise">
+    <h2>先看真实的，再谈部署</h2>
+    <p>演示与编辑器就是这套服务的真实部署：同源底图、真实数据往返、受限项明示。打开看看，再决定要不要把整张地图装进自己的机房。</p>
+    <div class="cta-row" style="justify-content:center">
+      <a class="btn btn-primary" href="/demo/" data-testid="cta-demo-final">打开在线演示</a>
+      <a class="btn btn-ghost" href="/editor/" data-testid="cta-editor-final">进入编辑器</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>AtlasForge 舆图工坊 · 私有化地图服务</span>
+    <a href="/demo/">演示</a><a href="/editor/">编辑器</a><a href="#status">状态与边界</a>
+    <span class="sp">底图数据 © OpenStreetMap contributors（ODbL）· 引擎 MapLibre / CesiumJS</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+"use strict";
+var reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+var bar=document.getElementById("topbar");
+addEventListener("scroll",function(){bar.classList.toggle("scrolled",scrollY>24);},{passive:true});
+bar.classList.toggle("scrolled",scrollY>24);
+
+/* 滚动淡入（动效 1/5） */
+var io=new IntersectionObserver(function(es){es.forEach(function(e){
+  if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target);}});},
+  {threshold:.12,rootMargin:"0px 0px -6% 0px"});
+document.querySelectorAll(".rise").forEach(function(el,i){
+  if(reduced){el.classList.add("in");return;}
+  el.style.transitionDelay=(Math.min(i%4,3)*70)+"ms";io.observe(el);});
+
+/* 数字滚动（动效 2/5） */
+document.querySelectorAll("[data-count]").forEach(function(el){
+  var target=+el.dataset.count;
+  if(reduced||target===0){el.textContent=target;return;}
+  var io2=new IntersectionObserver(function(es){if(!es[0].isIntersecting)return;io2.disconnect();
+    var t0=performance.now();
+    (function tick(t){var k=Math.min(1,(t-t0)/1100);
+      el.textContent=Math.round(target*(1-Math.pow(1-k,3)));
+      if(k<1)requestAnimationFrame(tick);})(t0);},{threshold:.5});
+  io2.observe(el);});
+
+/* hero 微倾斜（动效 3/5，触屏/降级关闭） */
+var shot=document.getElementById("hero-shot");
+if(shot&&!reduced&&matchMedia("(pointer:fine)").matches){
+  var wrap=shot.parentElement;
+  wrap.addEventListener("pointermove",function(e){
+    var r=wrap.getBoundingClientRect();
+    var x=(e.clientX-r.left)/r.width-.5, y=(e.clientY-r.top)/r.height-.5;
+    shot.style.transform="rotateY("+(x*7-1)+"deg) rotateX("+(-y*5+1)+"deg)";});
+  wrap.addEventListener("pointerleave",function(){
+    shot.style.transform="rotateY(-4deg) rotateX(2deg)";});}
+
+/* 卡片 spotlight（动效 4/5） */
+if(!reduced&&matchMedia("(pointer:fine)").matches){
+  document.querySelectorAll(".card").forEach(function(c){
+    c.addEventListener("pointermove",function(e){
+      var r=c.getBoundingClientRect();
+      c.style.setProperty("--mx",((e.clientX-r.left)/r.width*100)+"%");
+      c.style.setProperty("--my",((e.clientY-r.top)/r.height*100)+"%");});});}
+
+/* 2D/3D 对比滑杆（动效 5/5，用户驱动） */
+var cmp=document.getElementById("compare"),rng=document.getElementById("compare-range");
+if(cmp&&rng){var set=function(){cmp.style.setProperty("--split",rng.value+"%");};
+  rng.addEventListener("input",set);set();}
+
+/* 复制代码 */
+var btn=document.getElementById("btn-copy");
+if(btn)btn.addEventListener("click",function(){
+  var text=document.getElementById("code-sample").innerText;
+  var done=function(){btn.textContent="已复制";setTimeout(function(){btn.textContent="复制代码";},1600);};
+  if(navigator.clipboard&&navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(done,function(){btn.textContent="复制失败，请手动选择";});
+  else btn.textContent="复制失败，请手动选择";});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "description": "AtlasForge 落地页：产品门面，单文件静态页，双 CTA 进 demo/editor",
+  "license": "UNLICENSED",
+  "name": "@atlasforge/landing",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/landing.test.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
