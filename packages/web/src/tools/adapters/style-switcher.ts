@@ -28,8 +28,12 @@ export default function createStyleSwitcherTool(ctx: ToolContext): ToolHandle {
     styles: styles.map((s) => ({ ...s, image: THUMB })),
     activeStyleId: styles[0].id,
     showLabels: true,
-    onAfterStyleChange: (_from, to) =>
-      ctx.emit("style:change", { id: to.id, name: to.name }),
+    // 控件本身不调 setStyle（只更新选中态+回调），适配层负责真切换；
+    // 场景/图层由 AtlasMap styledata 重挂
+    onAfterStyleChange: (_from, to) => {
+      ctx.map.setStyle(to.styleUrl);
+      ctx.emit("style:change", { id: to.id, name: to.name });
+    },
   });
   ctx.map.addControl(control, "top-left");
   return {
