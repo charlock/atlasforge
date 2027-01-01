@@ -496,7 +496,7 @@ function renderSnapshotList(): void {
   }
   ul.innerHTML = snapshots.map((snap) => `
     <li data-snapshot-id="${escapeHtml(snap.id)}" data-testid="snapshot-item" style="cursor:default">
-      <span>v${snap.version} <span class="meta">${snap.featureCount ?? "?"} 要素${snap.note ? ` · ${escapeHtml(snap.note)}` : ""}${snap.createdAt ? ` · ${escapeHtml(snap.createdAt)}` : ""}</span></span>
+      <span>v${snap.version}${currentLayer?.currentSnapshotVersion === snap.version ? "（当前发布）" : ""} <span class="meta">${snap.featureCount ?? "?"} 要素${snap.note ? ` · ${escapeHtml(snap.note)}` : ""}${snap.createdAt ? ` · ${escapeHtml(snap.createdAt)}` : ""}</span></span>
       <span>
         <button type="button" data-preview-snapshot="${escapeHtml(snap.id)}" data-testid="preview-snapshot-btn">${previewSnapshotId === snap.id ? "关闭预览" : "预览"}</button>
         <button type="button" data-rollback-version="${snap.version}" data-testid="rollback-btn">回滚</button>
@@ -753,6 +753,7 @@ async function refreshSnapshots(): Promise<void> {
     setStatus(`快照清单加载失败：${describeError(error)}`, true);
   }
   renderSnapshotList();
+  void refreshRetention();
 }
 
 async function publish(): Promise<void> {
@@ -777,6 +778,145 @@ async function rollback(version: number): Promise<void> {
     await refreshLayers();
   } catch (error) {
     setStatus(`回滚失败：${describeError(error)}`, true);
+  }
+}
+
+// ---------- 快照保留与回收（策略/预览/执行/审计，服务端落库） ----------
+interface RetentionPolicy {
+  keepLatest: number | null; maxAgeDays: number | null;
+  protectRollbackTarget: boolean; protectedVersions: number[];
+  configured?: boolean; updatedAt?: string;
+}
+interface RetentionEntry {
+  version: number; featureCount?: number | null; createdAt?: string | null;
+  ageDays?: number | null; reasons: string[];
+}
+interface RetentionAudit {
+  id: string; mode: string; deletedCount: number; createdAt?: string;
+  candidates?: RetentionEntry[]; policy?: RetentionPolicy;
+}
+const RETENTION_REASON_LABELS: Record<string, string> = {
+  "current-published": "当前发布版（永远保护）",
+  "rollback-target": "回滚目标",
+  "pinned": "已钉住",
+  "within-keep-latest": "保留数量内",
+  "within-max-age": "保留天数内",
+  "unknown-age-kept": "创建时间未知，保守保留",
+  "retention-disabled": "未配置策略，不回收",
+  "beyond-keep-latest": "超出保留数量",
+  "older-than-max-age": "超出保留天数",
+};
+const reasonText = (reasons: string[]) =>
+  reasons.map((r) => RETENTION_REASON_LABELS[r] ?? r).join("、");
+
+function retentionPolicyFromForm(): RetentionPolicy {
+  const intOrNull = (id: string) => {
+    const raw = ($(id) as HTMLInputElement).value.trim();
+    return raw === "" ? null : Number(raw);
+  };
+  const protectedVersions = ($("retention-protected-versions") as HTMLInputElement)
+    .value.split(",").map((v) => v.trim()).filter(Boolean).map(Number);
+  return {
+    keepLatest: intOrNull("retention-keep-latest"),
+    maxAgeDays: intOrNull("retention-max-age-days"),
+    protectRollbackTarget:
+      ($("retention-protect-rollback") as HTMLInputElement).checked,
+    protectedVersions,
+  };
+}
+
+function renderRetentionAudits(audits: RetentionAudit[]): void {
+  const ul = $("retention-audit-list");
+  ul.innerHTML = audits.length
+    ? audits.map((a) => `<li style="cursor:default">` +
+      `<strong>${a.mode === "execute" ? "执行回收" : "回收预览"}</strong> ` +
+      `${escapeHtml(a.createdAt ?? "")} · 候选 ${(a.candidates ?? []).length} 个` +
+      `${a.mode === "execute" ? ` · 已回收 ${a.deletedCount} 个` : " · 未删除"}` +
+      `${(a.candidates ?? []).length
+        ? `<br><span class="note">版本 ${(a.candidates ?? []).map((c) => `v${c.version}`).join("、")}</span>` : ""}` +
+      `</li>`).join("")
+    : `<li class="note" style="cursor:default">暂无回收审计记录</li>`;
+}
+
+async function refreshRetention(): Promise<void> {
+  const out = $("retention-result");
+  if (!currentLayer) {
+    out.textContent = "先选择图层，再查看保留策略与回收审计。";
+    renderRetentionAudits([]);
+    return;
+  }
+  try {
+    const res = await client.request<{ data: {
+      policy: RetentionPolicy; policySource: string;
+      currentSnapshotVersion: number | null; recentAudits: RetentionAudit[];
+    } }>(`/api/v1/layers/${encodeURIComponent(currentLayer.id)}/snapshot-retention`);
+    const policy = res.data.policy;
+    ($("retention-keep-latest") as HTMLInputElement).value =
+      policy.keepLatest === null ? "" : String(policy.keepLatest);
+    ($("retention-max-age-days") as HTMLInputElement).value =
+      policy.maxAgeDays === null ? "" : String(policy.maxAgeDays);
+    ($("retention-protect-rollback") as HTMLInputElement).checked =
+      policy.protectRollbackTarget;
+    ($("retention-protected-versions") as HTMLInputElement).value =
+      (policy.protectedVersions ?? []).join(",");
+    out.textContent = policy.configured
+      ? `当前策略：保留最近 ${policy.keepLatest ?? "不限"} 个、${policy.maxAgeDays ?? "不限"} 天内` +
+        `（两项都填时须同时超出才回收）；回滚目标${policy.protectRollbackTarget ? "保护" : "不保护"}` +
+        `；钉住版本 ${(policy.protectedVersions ?? []).join("、") || "无"}` +
+        `；当前发布版 v${res.data.currentSnapshotVersion ?? "无"} 永远保护。`
+      : "尚未配置保留策略：不回收任何快照。填写数量/天数后保存策略，再预览回收。";
+    renderRetentionAudits(res.data.recentAudits ?? []);
+  } catch (error) {
+    out.textContent = `保留策略加载失败：${describeError(error)}`;
+  }
+}
+
+async function saveRetentionPolicy(): Promise<void> {
+  if (!currentLayer) { setStatus("先选择图层", true); return; }
+  try {
+    await client.request(
+      `/api/v1/layers/${encodeURIComponent(currentLayer.id)}/snapshot-retention`,
+      { method: "PUT", body: { policy: retentionPolicyFromForm() } });
+    setStatus("快照保留策略已保存（服务端落库）");
+    await refreshRetention();
+  } catch (error) {
+    setStatus(`保存保留策略失败：${describeError(error)}`, true);
+  }
+}
+
+async function runRetention(dryRun: boolean): Promise<void> {
+  if (!currentLayer) { setStatus("先选择图层", true); return; }
+  const out = $("retention-result");
+  if (!dryRun && !window.confirm(
+    "执行回收将永久删除超出保留策略的旧快照（当前发布版永远保护）。" +
+    "建议先点「回收预览」确认清单。确定执行？")) return;
+  try {
+    const res = await client.request<{ data: {
+      mode: string; candidates: RetentionEntry[]; kept: RetentionEntry[];
+      deletedCount: number; auditId: string;
+    } }>(`/api/v1/layers/${encodeURIComponent(currentLayer.id)}/snapshot-retention/${dryRun ? "dry-run" : "execute"}`,
+      { method: "POST",
+        body: dryRun
+          ? { policy: retentionPolicyFromForm() }
+          : { confirm: true, policy: retentionPolicyFromForm() } });
+    const d = res.data;
+    const lines = [
+      dryRun
+        ? `回收预览（未删除任何快照）：候选 ${d.candidates.length} 个，保留 ${d.kept.length} 个。审计 ${d.auditId}`
+        : `执行回收完成：已回收 ${d.deletedCount} 个快照，保留 ${d.kept.length} 个。审计 ${d.auditId}`,
+      ...d.candidates.map((c) =>
+        `${dryRun ? "候选" : "已回收"} v${c.version}（${reasonText(c.reasons)}）`),
+      ...d.kept.map((c) => `保留 v${c.version}（${reasonText(c.reasons)}）`),
+    ];
+    out.textContent = lines.join("；");
+    setStatus(dryRun
+      ? `回收预览完成：候选 ${d.candidates.length} 个（未删除）`
+      : `回收完成：已回收 ${d.deletedCount} 个快照`);
+    if (!dryRun) await refreshSnapshots();
+    else await refreshRetention();
+  } catch (error) {
+    out.textContent = `${dryRun ? "回收预览" : "执行回收"}失败：${describeError(error)}`;
+    setStatus(`${dryRun ? "回收预览" : "执行回收"}失败：${describeError(error)}`, true);
   }
 }
 
@@ -1343,8 +1483,13 @@ interface TexturePackage {
   tileUrlTemplate?: string | null; attribution?: string | null;
   license?: { source?: string; expires?: string } | null;
 }
+const JOB_STATUS_LABELS: Record<string, string> = {
+  queued: "排队中", running: "运行中", succeeded: "已成功",
+  failed: "已失败", cancelled: "已取消",
+  interrupted: "已中断（API 重启，未恢复运行）",
+};
 interface OfflineJob {
-  id: string; type: string; status: string;
+  id: string; type: string; status: string; persisted?: boolean;
   progress?: { stage?: string; percent?: number | null };
   params?: { name?: string }; error?: { code?: string; message?: string } | null;
   createdAt?: string;
@@ -1397,7 +1542,7 @@ async function toggleTexturePackage(
     const res = await client.request<{ data: TexturePackage & { stateNote?: string } }>(
       `/api/v1/textures/${encodeURIComponent(id)}`,
       { method: "PATCH", body: { enabled } });
-    setStatus(`纹理包 ${id} 已${res.data.enabled ? "启用" : "停用"}（${res.data.stateNote ?? "内存覆盖，重启重置"}）`);
+    setStatus(`纹理包 ${id} 已${res.data.enabled ? "启用" : "停用"}（${res.data.stateNote ?? "开关状态已保存"}）`);
   } catch (error) {
     box.checked = !enabled;
     setStatus(`纹理包开关失败：${describeError(error)}`, true);
@@ -1444,8 +1589,9 @@ async function refreshOfflineJobs(): Promise<void> {
       .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
     list.innerHTML = jobs.length
       ? jobs.map((j) => `<li><button type="button" data-job-log="${escapeHtml(j.id)}" data-job-type="${escapeHtml(j.type)}">日志</button> ` +
-        `<strong>${escapeHtml(j.type)}</strong> ${escapeHtml(j.params?.name ?? "")} ` +
-        `${escapeHtml(j.status)}${j.progress?.stage ? `/${escapeHtml(j.progress.stage)}` : ""}` +
+        `<strong>${j.type === "texture" ? "纹理" : "离线地图"}</strong> ${escapeHtml(j.params?.name ?? "")} ` +
+        `${escapeHtml(JOB_STATUS_LABELS[j.status] ?? j.status)}${j.progress?.stage ? `/${escapeHtml(j.progress.stage)}` : ""}` +
+        `${j.createdAt ? ` <span class="note">${escapeHtml(j.createdAt)}</span>` : ""}` +
         `${j.progress?.percent != null ? ` ${j.progress.percent}%` : ""}` +
         `${j.error ? `<br><span class="note">${escapeHtml(j.error.code ?? "")} ${escapeHtml(j.error.message ?? "")}</span>` : ""}</li>`).join("")
       : `<li class="note">暂无离线/纹理任务（本租户）</li>`;
@@ -1726,6 +1872,14 @@ async function main(): Promise<void> {
 
   // 快照/聚合/资产/导入导出
   $("btn-publish").addEventListener("click", () => void publish());
+  $("btn-retention-save").addEventListener("click",
+    () => void saveRetentionPolicy());
+  $("btn-retention-dry-run").addEventListener("click",
+    () => void runRetention(true));
+  $("btn-retention-execute").addEventListener("click",
+    () => void runRetention(false));
+  $("btn-retention-refresh").addEventListener("click",
+    () => void refreshRetention());
   $("btn-aggregate").addEventListener("click", () => void toggleAggregate());
   $("btn-upload-asset").addEventListener("click", () => void uploadAsset());
   $("btn-refresh-assets").addEventListener("click", () => void refreshAssets());
@@ -1784,6 +1938,7 @@ async function main(): Promise<void> {
     await refreshAssets();
     await refreshResTemplatesAndCategories(true);
     await refreshOfflinePackages();
+    await refreshOfflineJobs();
   }
 }
 

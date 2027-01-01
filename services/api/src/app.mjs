@@ -5,6 +5,7 @@ import { HttpError } from './errors.mjs';
 import { offlineRoutes } from './offline.mjs';
 import * as phase1 from './phase1.mjs';
 import { TEXTURE_ROUTES } from './texture.mjs';
+import { RETENTION_ROUTES } from './retention.mjs';
 import * as phase2 from './phase2.mjs';
 
 export { HttpError };
@@ -105,6 +106,9 @@ export const ROUTES = [
   // resident 16-scope owner-editor key works unchanged (OFFLINE-TOOLS.md).
   ...offlineRoutes,
   ...TEXTURE_ROUTES,
+  // ---- Snapshot retention/reclaim (migration 004): existing
+  // layer:read/layer:write scopes, dry-run + audited execute.
+  ...RETENTION_ROUTES,
 ];
 
 function matchRoute(method, pathname) {

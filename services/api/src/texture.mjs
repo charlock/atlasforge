@@ -24,8 +24,14 @@ import { HttpError } from './errors.mjs';
  * never a faked percent). png-dir packages are served same-origin by
  * nginx at /textures/<id>/{z}/{x}/{y}.png; mbtiles packages have no
  * static tile endpoint yet (tileUrlTemplate null, stated in the list).
- * Enable/disable state is an in-memory override over the registry
- * file (note in every response); it resets on restart.
+ * Enable/disable state is a per-tenant override over the registry
+ * file, persisted in PostGIS (texture_package_states, migration 004)
+ * when a store is available, so toggles survive restarts and one
+ * tenant's toggle never changes another tenant's view; import jobs
+ * likewise persist in offline_jobs and queued/running jobs left by a
+ * dead process are marked 'interrupted' at startup, never resumed.
+ * Without a store both fall back to process memory and every response
+ * says so (stateNote / persisted:false).
  *
  * Hard rules (D1/D2): license registration (source/license/expires) is
  * mandatory — missing fields answer 422 LICENSE_REQUIRED, expired
@@ -45,9 +51,24 @@ const ENCODINGS = ['terrarium', 'terrain-rgb'];
 const invalid = (code, message, details) => new HttpError(422, code, message, details);
 const notFound = (code, message) => new HttpError(404, code, message);
 
-// In-memory state until the coordinator persists it (see header note 5).
-const enabledOverrides = new Map(); // packageId -> boolean
-const jobs = new Map(); // jobId -> job (tenant-scoped reads)
+// Fallback/cache state. With a store (ctx.store in the app) the
+// durable record is PostGIS; these maps then only hold live jobs and
+// serve the no-store fallback, which responses label as memory-only.
+const enabledOverrides = new Map(); // packageId -> boolean (fallback)
+const jobs = new Map(); // jobId -> live job (tenant-scoped reads)
+
+const storeFor = (ctx) => ctx?.store ?? null;
+const persistedNote = (ctx) => (storeFor(ctx) && ctx.key.tenantId
+  ? 'enabled state is persisted per tenant in PostGIS ' +
+    '(texture_package_states); it survives API restarts.'
+  : 'enabled state is an in-memory override over the registry file ' +
+    '(no database store); it resets on restart.');
+
+async function loadOverrides(ctx) {
+  const store = storeFor(ctx);
+  if (store && ctx.key.tenantId) return store.getTextureStates(ctx.key.tenantId);
+  return Object.fromEntries(enabledOverrides);
+}
 
 export function _resetTextureStateForTests() {
   enabledOverrides.clear();
@@ -85,7 +106,7 @@ async function readRegistry(config) {
   };
 }
 
-function normalizePackage(p) {
+function normalizePackage(p, overrides = {}) {
   const id = p.id ?? p.name;
   return {
     id,
@@ -106,7 +127,7 @@ function normalizePackage(p) {
     sha256: p.sha256 ?? null,
     sizeBytes: p.sizeBytes ?? null,
     warnings: p.warnings ?? [],
-    enabled: enabledOverrides.has(id) ? enabledOverrides.get(id)
+    enabled: Object.hasOwn(overrides, id) ? overrides[id]
       : p.enabled !== false,
     // ?v= busts CDN-cached 404s from before the nginx fallback tile
     // existed; bump when the fallback/package layout changes.
@@ -119,14 +140,13 @@ function normalizePackage(p) {
   };
 }
 
-const STATE_NOTE = 'enabled state is an in-memory override over the ' +
-  'registry file until the coordinator persists it; it resets on restart.';
 
 export async function listTexturePackages(ctx) {
   const { source, packages, note } = await readRegistry(ctx.config);
+  const overrides = await loadOverrides(ctx);
   const kind = ctx.query.get('kind');
   const enabledParam = ctx.query.get('enabled');
-  let list = packages.map(normalizePackage);
+  let list = packages.map((p) => normalizePackage(p, overrides));
   if (kind) list = list.filter((p) => p.kind === kind);
   if (enabledParam !== null) {
     const wanted = enabledParam === 'true';
@@ -134,13 +154,14 @@ export async function listTexturePackages(ctx) {
   }
   return {
     status: 200,
-    body: { data: list, meta: { source, note: note ?? STATE_NOTE } },
+    body: { data: list, meta: { source, note: note ?? persistedNote(ctx) } },
   };
 }
 
 export async function getTexturePackage(ctx) {
   const { dir, packages } = await readRegistry(ctx.config);
-  const found = packages.map(normalizePackage)
+  const overrides = await loadOverrides(ctx);
+  const found = packages.map((p) => normalizePackage(p, overrides))
     .find((p) => p.id === ctx.params.id);
   if (!found) throw notFound('TEXTURE_PACKAGE_NOT_FOUND',
     'Texture package not found.');
@@ -165,7 +186,7 @@ export async function getTexturePackage(ctx) {
           note: 'Manifest file not readable beside the registry; ' +
             'registry entry only, nothing invented.',
         }),
-        stateNote: STATE_NOTE,
+        stateNote: persistedNote(ctx),
       },
     },
   };
@@ -173,7 +194,8 @@ export async function getTexturePackage(ctx) {
 
 export async function setTexturePackageEnabled(ctx) {
   const { packages } = await readRegistry(ctx.config);
-  const found = packages.map(normalizePackage)
+  const overrides = await loadOverrides(ctx);
+  const found = packages.map((p) => normalizePackage(p, overrides))
     .find((p) => p.id === ctx.params.id);
   if (!found) throw notFound('TEXTURE_PACKAGE_NOT_FOUND',
     'Texture package not found.');
@@ -181,10 +203,22 @@ export async function setTexturePackageEnabled(ctx) {
   if (typeof enabled !== 'boolean') {
     throw invalid('INVALID_FIELD', 'enabled must be a boolean.', { field: 'enabled' });
   }
-  enabledOverrides.set(found.id, enabled);
+  const store = storeFor(ctx);
+  if (store && ctx.key.tenantId) {
+    // Persist first: a 200 must never describe a toggle a restart
+    // would silently revert.
+    await store.setTextureState(ctx.key.tenantId, found.id, enabled, ctx.key.id);
+  } else if (store) {
+    throw new HttpError(500, 'TENANT_CONTEXT_MISSING',
+      'Access key has no tenant id; texture state cannot be persisted.');
+  } else {
+    enabledOverrides.set(found.id, enabled);
+  }
   return {
     status: 200,
-    body: { data: { ...found, enabled, stateNote: STATE_NOTE } },
+    body: { data: { ...found, enabled,
+      persisted: Boolean(store && ctx.key.tenantId),
+      stateNote: persistedNote(ctx) } },
   };
 }
 
@@ -367,15 +401,40 @@ function runTextureJob(job, settings) {
   });
 }
 
+async function persistTextureJob(job, store, { create = false, required = false } = {}) {
+  job.updatedAt = new Date().toISOString();
+  if (store) {
+    try {
+      const saved = create
+        ? await store.createJobRecord(job)
+        : await store.updateJobRecord(job);
+      if (!saved) throw new Error('job record rejected (tenant mismatch)');
+      job.persisted = true;
+      delete job.persistenceError;
+    } catch (err) {
+      job.persisted = false;
+      job.persistenceError = err.message;
+      if (required) throw err;
+      console.error(`[atlasforge] texture job ${job.id} persist failed: ${err.message}`);
+    }
+  } else {
+    job.persisted = false;
+  }
+  jobs.set(job.id, job);
+  return job.persisted;
+}
+
 async function pumpTextureJobs() {
   if (jobRunning) return;
   const next = jobQueue.shift();
   if (!next) return;
   jobRunning = true;
-  const { job, settings } = next;
+  const { job, settings, store } = next;
   job.status = 'running';
-  job.progress = { stage: 'tile', percent: null, updatedAt: new Date().toISOString() };
+  job.startedAt = new Date().toISOString();
+  job.progress = { stage: 'tile', percent: null, updatedAt: job.startedAt };
   job.updatedAt = job.progress.updatedAt;
+  await persistTextureJob(job, store);
   try {
     const { exitCode, result, error } = await runTextureJob(job, settings);
     if (exitCode === 0 && result) {
@@ -396,13 +455,20 @@ async function pumpTextureJobs() {
     job.log.push(`failed: ${err.message}`);
   } finally {
     if (job.log.length > 1000) job.log = job.log.slice(-1000);
-    job.updatedAt = new Date().toISOString();
+    job.finishedAt = new Date().toISOString();
+    job.updatedAt = job.finishedAt;
+    await persistTextureJob(job, store);
     jobRunning = false;
     void pumpTextureJobs();
   }
 }
 
 export async function createTextureJob(ctx) {
+  const store = storeFor(ctx);
+  if (store && !ctx.key.tenantId) {
+    throw new HttpError(500, 'TENANT_CONTEXT_MISSING',
+      'Access key has no tenant id; job cannot be persisted.');
+  }
   const params = validateJobParams(ctx.body ?? {});
   const settings = textureSettings(ctx.config);
   params.input = assertInputAllowed(params, ctx.config, settings);
@@ -424,26 +490,64 @@ export async function createTextureJob(ctx) {
     params,
     result: null,
     error: null,
-    tenantId: ctx.key.tenantId,
+    tenantId: ctx.key.tenantId ?? null,
+    tenantSlug: ctx.key.tenantSlug ?? null,
+    createdByKeyId: ctx.key.id ?? null,
+    logDropped: 0,
+    persisted: Boolean(store),
     createdAt: now,
+    startedAt: null,
+    finishedAt: null,
     updatedAt: now,
   };
-  jobs.set(job.id, job);
-  jobQueue.push({ job, settings });
+  // Persist before queueing (see offline jobs): no 201 for a job a
+  // restart would silently erase.
+  await persistTextureJob(job, store, { create: true, required: Boolean(store) });
+  jobQueue.push({ job, settings, store });
   void pumpTextureJobs();
   return { status: 201, body: { data: publicJob(job) } };
 }
 
 export async function listTextureJobs(ctx) {
-  const mine = [...jobs.values()]
-    .filter((j) => j.tenantId === ctx.key.tenantId)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const store = storeFor(ctx);
+  const byId = new Map();
+  if (store && ctx.key.tenantId) {
+    for (const record of await store.listJobRecords(
+      ctx.key.tenantId, { type: 'texture' })) {
+      byId.set(record.id, { ...record });
+    }
+  }
+  // Live cache wins over the stored snapshot for in-flight jobs.
+  for (const job of jobs.values()) {
+    if (job.tenantId === ctx.key.tenantId) byId.set(job.id, job);
+  }
+  const mine = [...byId.values()]
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
     .map(publicJob);
-  return { status: 200, body: { data: mine } };
+  const persistence = store
+    ? (store.mode === 'postgres' ? 'postgres' : 'store') : 'memory';
+  return { status: 200, body: { data: mine, meta: { persistence,
+    note: persistence === 'postgres'
+      ? 'Jobs are persisted in PostGIS (offline_jobs); history survives ' +
+        'API restarts, interrupted jobs are marked as such.'
+      : persistence === 'store'
+        ? 'Jobs are persisted in the configured store (dev-memory mode ' +
+          'does not survive a restart).'
+        : 'No database store: jobs live in process memory only.' } } };
 }
 
 export async function getTextureJob(ctx) {
-  const job = jobs.get(ctx.params.id);
+  let job = jobs.get(ctx.params.id) ?? null;
+  if (!job) {
+    const store = storeFor(ctx);
+    if (store && ctx.key.tenantId) {
+      const record = await store.getJobRecord(ctx.key.tenantId, ctx.params.id);
+      if (record && record.type === 'texture') {
+        job = { ...record };
+        jobs.set(job.id, job);
+      }
+    }
+  }
   if (!job || job.tenantId !== ctx.key.tenantId) {
     throw notFound('TEXTURE_JOB_NOT_FOUND', 'Texture job not found.');
   }

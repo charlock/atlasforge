@@ -80,9 +80,23 @@ JSON-Schema 子集 `{required: [...], properties: {name: {type}}}`。
 | `GET /api/v1/snapshots/:id` | `snapshot:read` | `{data: {...元数据, geometryType, schema, style, content: FeatureCollection, aggregate}}`；`aggregate` 为发布时预计算的 1000m 网格统计 |
 | `POST /api/v1/layers/:id/rollback` | `layer:write` | `{version}` 只移动 `currentSnapshotVersion` 指针，快照本身不变 → 更新后图层；版本不存在 `404 SNAPSHOT_NOT_FOUND` |
 
-快照**没有更新/删除路径**：`PATCH/DELETE /api/v1/snapshots/:id` 未映射，
+快照**没有更新路径**：`PATCH/DELETE /api/v1/snapshots/:id` 未映射，
 按默认拒绝返回 `403 ENDPOINT_NOT_MAPPED`；数据库层另有 UPDATE 触发器拒绝改写。
-删图层会级联删其快照（图层级操作，不是快照级删除路径）。
+删除旧快照只有一个受控路径——保留回收（迁移 004）：
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `GET /api/v1/layers/:id/snapshot-retention` | `layer:read` | 当前策略（未配置 `configured:false` = 不回收）+ 最近审计 |
+| `PUT /api/v1/layers/:id/snapshot-retention` | `layer:write` | `{policy:{keepLatest, maxAgeDays, protectRollbackTarget, protectedVersions}}`，null = 该条件关闭 |
+| `POST /api/v1/layers/:id/snapshot-retention/dry-run` | `layer:read` | 回收预览：候选/保留清单带原因，不删任何快照；可带 `{policy}` 临时预览未保存策略；决策落审计 |
+| `POST /api/v1/layers/:id/snapshot-retention/execute` | `layer:write` | 须 `{confirm:true}`；按策略回收并落审计，响应明示已回收版本 |
+| `GET /api/v1/layers/:id/snapshot-retention/audits` | `layer:read` | 回收审计清单（dry-run 与 execute 均记录） |
+
+保留语义：按数量（keepLatest）/天数（maxAgeDays）配置，两项都填时须**同时
+超出**才回收（并集保留）；当前发布版永远保护，回滚目标（当前版上一版）与
+钉住版本按策略保护。数据库 DELETE 守卫触发器拒绝绕过回收路径的直接删除
+（图层/租户级联删除除外）；回收与审计在同一事务落库，不存在无审计删除。
+删图层会级联删其快照（图层级操作，不是快照级删除路径），回收审计保留。
 
 ## 聚合 Aggregate
 
@@ -334,8 +348,14 @@ scope 不新增：离线读 `basemap:read`、纹理读 `asset:read`、写均
 | `POST /api/v1/offline/estimate` | basemap:read | bbox+zoom 估算（区间，假设明示） |
 | `POST/GET /api/v1/offline/jobs`、`GET …/:id`、`GET …/:id/log`、`POST …/:id/cancel` | asset:write / basemap:read | 离线切包任务（容器内 build 缺 JDK 真实失败明示） |
 | `GET /api/v1/offline/packages` | basemap:read | 离线包清单 |
-| `GET /api/v1/textures`、`GET/PATCH /api/v1/textures/:id` | asset:read / asset:write | 纹理包清单/详情/启停（内存覆盖明示） |
+| `GET /api/v1/textures`、`GET/PATCH /api/v1/textures/:id` | asset:read / asset:write | 纹理包清单/详情/启停（按租户落库 PostGIS，重启恢复） |
 | `POST/GET /api/v1/textures/jobs`、`GET …/:id` | asset:write / asset:read | 纹理导入任务（真跑 texture_tool.py） |
+
+任务与纹理开关持久化（迁移 004）：离线/纹理任务落 `offline_jobs`、纹理
+启停按租户落 `texture_package_states`，API 重启后历史与开关自动恢复；
+重启时 queued/running 的任务标记 `interrupted`（子进程已随旧进程消失，
+不假装继续、不自动恢复执行）。跨租户任务/策略访问一律 404。无数据库的
+dev-memory 模式在响应 `meta.persistence`/`stateNote` 明示不持久。
 
 ## 数据与隔离实现口径
 

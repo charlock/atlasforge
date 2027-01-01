@@ -187,7 +187,26 @@
         <input type="text" id="publish-note" data-testid="publish-note-input" placeholder="发布备注（可选）">
         </div>
       <ul class="list" id="snapshot-list" data-testid="snapshot-list"></ul>
-      <details class="note-details"><summary>说明</summary><p class="note">发布生成不可变快照；回滚把图层恢复到该版本（服务端执行）。预览以只读叠加层显示快照内容。</p></details>
+      <h3>快照保留与回收</h3>
+      <div class="row">
+        <label>保留最近 <input type="number" id="retention-keep-latest" data-testid="retention-keep-latest-input" min="1" placeholder="不限" style="width:72px"> 个</label>
+        <label>保留 <input type="number" id="retention-max-age-days" data-testid="retention-max-age-input" min="1" placeholder="不限" style="width:72px"> 天内</label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="retention-protect-rollback" data-testid="retention-protect-rollback-input" checked> 保护回滚目标（当前版的上一版）</label>
+      </div>
+      <label class="fld">钉住版本（逗号分隔，如 2,5；永不回收）
+        <input type="text" id="retention-protected-versions" data-testid="retention-protected-input" placeholder="可选">
+      </label>
+      <div class="row">
+        <button id="btn-retention-save" data-testid="retention-save-btn" type="button">保存策略</button>
+        <button id="btn-retention-dry-run" data-testid="retention-dry-run-btn" type="button">回收预览（dry-run）</button>
+        <button id="btn-retention-execute" data-testid="retention-execute-btn" type="button">执行回收</button>
+        <button id="btn-retention-refresh" data-testid="retention-refresh-btn" type="button">刷新策略/审计</button>
+      </div>
+      <div id="retention-result" data-testid="retention-result" class="note">未加载保留策略（选择图层后自动加载）。未配置策略时不回收任何快照。</div>
+      <ul class="list" id="retention-audit-list" data-testid="retention-audit-list"></ul>
+      <details class="note-details"><summary>说明</summary><p class="note">发布生成不可变快照；回滚把图层恢复到该版本（服务端执行）。预览以只读叠加层显示快照内容。保留策略按数量/天数配置，两项都填时须同时超出才回收（取并集保留，更安全）；当前发布版永远保护，回滚目标与钉住版本按策略保护。回收预览不删任何快照；执行回收走服务端受控路径并落审计（下方清单可见），已回收版本会在结果中明示。快照内容不可修改，回收只是删除旧版本。</p></details>
       <h3>后端聚合</h3>
       <div class="row">
         <select id="aggregate-method" data-testid="aggregate-method-select" aria-label="聚合方法">
@@ -307,7 +326,7 @@
       <pre id="offline-job-log" data-testid="offline-job-log" style="max-height:160px;overflow-y:auto;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.6;padding:8px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin:8px 0 0">任务日志：点任务列表中的任务查看。</pre>
       <h3>纹理包（影像 / DEM / hillshade）</h3>
       <ul class="list" id="texture-package-list" data-testid="texture-package-list"></ul>
-      <details class="note-details"><summary>说明</summary><p class="note" id="offline-note" data-testid="offline-note">全部走真实 API（读 basemap:read/asset:read、写 asset:write，常驻 owner-editor key 直接可用）。容器内无 JDK/Planetiler，切包任务 build 步会真实失败明示；真切包在构建机跑 pipeline/offline_map.py。纹理开关为内存覆盖，重启重置。</p></details>
+      <details class="note-details"><summary>说明</summary><p class="note" id="offline-note" data-testid="offline-note">全部走真实 API（读 basemap:read/asset:read、写 asset:write，常驻 owner-editor key 直接可用）。容器内无 JDK/Planetiler，切包任务 build 步会真实失败明示；真切包在构建机跑 pipeline/offline_map.py。离线/纹理任务与纹理开关均落库（PostGIS，本租户隔离），刷新与 API 重启后历史任务和开关状态自动恢复；重启时未完成的任务标记为「已中断」，不假装继续运行。</p></details>
       </div>
     </section>
     <section class="group" data-group="plugins">

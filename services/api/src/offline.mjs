@@ -23,6 +23,15 @@ import { HttpError } from './errors.mjs';
  * a missing java/Planetiler fails the build step with the CLI's own
  * error recorded on the job. Sample fallback requires an explicit
  * params.allowSampleFallback=true and is stamped on the result.
+ *
+ * Persistence (migration 004): when a store is available (ctx.store in
+ * the app, deps.store in tests) every job is written to PostGIS
+ * (offline_jobs) before it is queued and at each step boundary, so
+ * history survives an API restart; the in-process cache only holds
+ * live state (abort handle, streaming log). Jobs left queued/running
+ * by a dead process are marked 'interrupted' at startup, never
+ * resumed or shown as still running. Without a store the module falls
+ * back to the legacy memory/file job store and says so in list meta.
  */
 
 export const OFFLINE_SCOPES = Object.freeze({ read: 'basemap:read', write: 'asset:write' });
@@ -103,9 +112,11 @@ export class FileJobStore extends MemoryJobStore {
         if (job.status === 'running' || job.status === 'queued') {
           // The subprocess died with the previous process; say so instead
           // of leaving a job that looks alive forever.
-          job.status = 'failed';
+          job.status = 'interrupted';
           job.error = { code: 'INTERRUPTED_BY_RESTART',
-            message: 'API restarted while this job was queued/running; re-create it.' };
+            message: 'API restarted while this job was queued/running; ' +
+              'the worker subprocess is gone and the job was NOT resumed. ' +
+              'Re-create it if still needed.' };
           job.finishedAt = job.finishedAt ?? new Date().toISOString();
         }
         this.jobs.set(job.id, job);
@@ -261,6 +272,40 @@ export function createOfflineModule(deps = {}) {
   const runner = deps.runner ?? spawnCliRunner;
   const queue = [];
   let running = false;
+  // Live cache (abort handles, streaming logs). The store (PostGIS via
+  // ctx.store, migration 004) is the durable record; the cache is
+  // seeded from the legacy job store so file-backed history still shows.
+  const cache = new Map(jobStore.list().map((j) => [j.id, j]));
+  const storeFor = (ctx) => deps.store ?? ctx?.store ?? null;
+
+  async function persistJob(job, store, { create = false, required = false } = {}) {
+    job.updatedAt = new Date().toISOString();
+    if (store) {
+      try {
+        const saved = create
+          ? await store.createJobRecord(job)
+          : await store.updateJobRecord(job);
+        if (!saved) throw new Error('job record rejected (tenant mismatch)');
+        job.persisted = true;
+        delete job.persistenceError;
+      } catch (err) {
+        job.persisted = false;
+        job.persistenceError = err.message;
+        // Required (job creation): fail before mirroring/caching, so a
+        // rejected job never appears as a queued ghost in history.
+        if (required) throw err;
+        console.error(`[atlasforge] offline job ${job.id} persist failed: ${err.message}`);
+      }
+    } else {
+      job.persisted = false;
+    }
+    // Legacy memory/file mirror (no-op cost when a DB store is primary).
+    try {
+      if (create) jobStore.create(job); else jobStore.update(job);
+    } catch { /* cache below still holds the live job */ }
+    cache.set(job.id, job);
+    return job.persisted;
+  }
 
   const settingsFor = (ctx) => resolveSettings(ctx, deps.settings ?? {});
 
@@ -370,12 +415,12 @@ export function createOfflineModule(deps = {}) {
     return { dir, steps };
   }
 
-  async function execute(job, settings) {
+  async function execute(job, settings, store) {
     job.status = 'running';
     job.startedAt = new Date().toISOString();
     job.progress = { stage: 'starting', percent: null, updatedAt: job.startedAt };
     job.abortController = new AbortController();
-    jobStore.update(job);
+    await persistJob(job, store);
     const { dir, steps } = jobSteps(job, settings);
     mkdirSync(dir, { recursive: true });
     const provenance = { jobId: job.id, params: job.params,
@@ -391,12 +436,12 @@ export function createOfflineModule(deps = {}) {
         job.progress = { stage: step.stage, percent: null,
           updatedAt: new Date().toISOString() };
         appendLog(job, 'system', `$ offline_map.py ${step.args.join(' ')}`);
-        jobStore.update(job);
+        await persistJob(job, store);
         const { exitCode, result, error } = await runner(settings, step.args, {
           signal: job.abortController.signal,
           onLine: (line, stream) => { appendLog(job, stream, line); },
         });
-        jobStore.update(job);
+        await persistJob(job, store);
         if (job.abortController.signal.aborted) {
           job.status = 'cancelled';
           job.error = { code: 'CANCELLED', stage: step.stage,
@@ -434,7 +479,7 @@ export function createOfflineModule(deps = {}) {
     } finally {
       job.finishedAt = new Date().toISOString();
       delete job.abortController;
-      jobStore.update(job);
+      await persistJob(job, store);
     }
   }
 
@@ -443,13 +488,27 @@ export function createOfflineModule(deps = {}) {
     const next = queue.shift();
     if (!next) return;
     running = true;
-    try { await execute(next.job, next.settings); }
+    try { await execute(next.job, next.settings, next.store); }
     finally { running = false; pump(); }
   }
 
-  function ownJob(ctx, id) {
-    const job = jobStore.get(id);
-    if (!job || job.tenantSlug !== ctx.key.tenantSlug) throw notFound();
+  async function ownJob(ctx, id) {
+    let job = cache.get(id) ?? null;
+    if (!job) {
+      const store = storeFor(ctx);
+      if (store && ctx.key.tenantId) {
+        const record = await store.getJobRecord(ctx.key.tenantId, id);
+        if (record && record.type === 'offline-map') {
+          job = { ...record };
+          cache.set(job.id, job);
+        }
+      }
+    }
+    // Cross-tenant access answers 404, exactly like a missing job.
+    if (!job || job.tenantSlug !== ctx.key.tenantSlug ||
+        (job.tenantId && ctx.key.tenantId && job.tenantId !== ctx.key.tenantId)) {
+      throw notFound();
+    }
     return job;
   }
 
@@ -470,39 +529,73 @@ export function createOfflineModule(deps = {}) {
     },
 
     async createJob(ctx) {
+      const store = storeFor(ctx);
+      if (store && !ctx.key.tenantId) {
+        throw new HttpError(500, 'TENANT_CONTEXT_MISSING',
+          'Access key has no tenant id; job cannot be persisted.');
+      }
       const settings = settingsFor(ctx);
       const params = parseParams(ctx.body, settings);
       const estimate = await runEstimate(settings, params.bbox,
         params.minZoom, params.maxZoom);
       const disk = await guardQuota(settings, estimate);
+      const now = new Date().toISOString();
       const job = {
         id: randomUUID(), type: 'offline-map', status: 'queued',
+        tenantId: ctx.key.tenantId ?? null,
         tenantSlug: ctx.key.tenantSlug, createdByKeyId: ctx.key.id ?? null,
         params, estimate, diskCheck: disk,
-        progress: { stage: 'queued', percent: null,
-          updatedAt: new Date().toISOString() },
+        progress: { stage: 'queued', percent: null, updatedAt: now },
         log: [], logDropped: 0, result: null, error: null,
-        createdAt: new Date().toISOString(), startedAt: null, finishedAt: null,
+        createdAt: now, startedAt: null, finishedAt: null, updatedAt: now,
+        persisted: Boolean(store),
       };
-      jobStore.create(job);
-      queue.push({ job, settings });
+      // Persist before queueing: a 201 must never describe a job that
+      // a restart would silently erase.
+      await persistJob(job, store, { create: true, required: Boolean(store) });
+      queue.push({ job, settings, store });
       pump();
       return { status: 201, body: { data: publicJob(job) } };
     },
 
     async listJobs(ctx) {
-      const jobs = jobStore.list()
+      const store = storeFor(ctx);
+      const byId = new Map();
+      if (store && ctx.key.tenantId) {
+        for (const record of await store.listJobRecords(
+          ctx.key.tenantId, { type: 'offline-map' })) {
+          byId.set(record.id, { ...record });
+        }
+      }
+      // Live cache wins over the stored snapshot for in-flight jobs.
+      for (const job of cache.values()) {
+        if (job.tenantSlug === ctx.key.tenantSlug) byId.set(job.id, job);
+      }
+      const jobs = [...byId.values()]
         .filter((j) => j.tenantSlug === ctx.key.tenantSlug)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      return { status: 200, body: { data: jobs.map((j) => publicJob(j)) } };
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const persistence = store
+        ? (store.mode === 'postgres' ? 'postgres' : 'store')
+        : (settings0.jobStorePath ? 'file' : 'memory');
+      return { status: 200, body: {
+        data: jobs.map((j) => publicJob(j)),
+        meta: { persistence, note: persistence === 'postgres'
+          ? 'Jobs are persisted in PostGIS (offline_jobs); history ' +
+            'survives API restarts, interrupted jobs are marked as such.'
+          : persistence === 'store'
+            ? 'Jobs are persisted in the configured store (dev-memory ' +
+              'mode does not survive a restart).'
+            : 'No database store: jobs live in process memory/file ' +
+              'only and history may not survive a restart.' },
+      } };
     },
 
     async getJob(ctx) {
-      return { status: 200, body: { data: publicJob(ownJob(ctx, ctx.params.id)) } };
+      return { status: 200, body: { data: publicJob(await ownJob(ctx, ctx.params.id)) } };
     },
 
     async getJobLog(ctx) {
-      const job = ownJob(ctx, ctx.params.id);
+      const job = await ownJob(ctx, ctx.params.id);
       const after = Number(ctx.query.get('after') ?? 0);
       const offset = Number.isInteger(after) && after > 0 ? after : 0;
       return { status: 200, body: { data: {
@@ -512,16 +605,28 @@ export function createOfflineModule(deps = {}) {
     },
 
     async cancelJob(ctx) {
-      const job = ownJob(ctx, ctx.params.id);
-      if (job.status === 'queued') {
-        const idx = queue.findIndex((q) => q.job.id === job.id);
-        if (idx >= 0) queue.splice(idx, 1);
+      const job = await ownJob(ctx, ctx.params.id);
+      const store = storeFor(ctx);
+      const queueIdx = queue.findIndex((q) => q.job.id === job.id);
+      if (job.status === 'queued' && queueIdx >= 0) {
+        queue.splice(queueIdx, 1);
         job.status = 'cancelled';
         job.error = { code: 'CANCELLED', message: 'Cancelled while queued.' };
         job.finishedAt = new Date().toISOString();
-        jobStore.update(job);
-      } else if (job.status === 'running') {
-        job.abortController?.abort();
+        await persistJob(job, store);
+      } else if (job.status === 'running' && job.abortController) {
+        job.abortController.abort();
+      } else if (job.status === 'queued' || job.status === 'running') {
+        // Recorded as active but no live worker in this process (the
+        // process that owned it is gone): mark interrupted honestly
+        // instead of pretending a cancel reached a worker.
+        job.status = 'interrupted';
+        job.error = { code: 'INTERRUPTED_BY_RESTART',
+          message: 'Job was recorded as queued/running but no live ' +
+            'worker exists in this process; marked interrupted, not resumed.' };
+        job.progress = { ...(job.progress ?? {}), stage: 'interrupted' };
+        job.finishedAt = job.finishedAt ?? new Date().toISOString();
+        await persistJob(job, store);
       } else {
         throw invalid('JOB_NOT_CANCELLABLE',
           `Job is already ${job.status}; only queued/running jobs can be cancelled.`);

@@ -161,12 +161,12 @@ test('cancel queued job; finished job is not cancellable', async () => {
     (err) => err.code === 'JOB_NOT_CANCELLABLE');
 });
 
-test('FileJobStore marks interrupted jobs failed on reload', () => {
+test('FileJobStore marks interrupted jobs interrupted on reload', () => {
   const file = path.join(tmp, 'jobs.json');
   writeFileSync(file, JSON.stringify([{ id: 'j1', status: 'running',
     tenantSlug: 'default', log: [], createdAt: '2027-01-01T00:00:00Z' }]));
   const store = new FileJobStore(file);
-  assert.equal(store.get('j1').status, 'failed');
+  assert.equal(store.get('j1').status, 'interrupted');
   assert.equal(store.get('j1').error.code, 'INTERRUPTED_BY_RESTART');
 });
 

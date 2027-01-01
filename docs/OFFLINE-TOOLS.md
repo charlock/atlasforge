@@ -29,7 +29,8 @@ scope 并重签 key；拆分前不发新 scope，避免主人 key 失效。
   纹理导入任务由 API 真 spawn `texture_tool.py` 串行执行（进度只报 stage，
   percent 未知为 null；失败记录 CLI 错误 JSON 与退出码）。`input` 须为服务器
   上 textures/work/deploy 目录或 `/tmp` 下的路径，目录外 422 明示。
-  纹理启停开关为内存覆盖（响应 `stateNote` 明示，重启重置）。
+  纹理启停开关按租户落库 PostGIS（`texture_package_states`，迁移 004，
+  响应 `stateNote` 明示），重启后恢复且不影响其他租户。
 
 ## 配置与供给
 
@@ -61,9 +62,11 @@ API 镜像（`services/api/Dockerfile`，构建上下文为仓根）已补 `pyth
   明示。真切包与发布在构建机跑 CLI（Planetiler v0.12 需 **Java 25+**，
   旧版 21+；`pipeline/build-basemap.sh` 口径已同步），产物同步到 VPS
   数据目录后重启 Martin。
-- 任务工作目录在容器 `/tmp`（`OFFLINE_WORK_DIR`/`TEXTURE_WORK_DIR`），
-  任务记录默认内存（设 `OFFLINE_JOB_STORE_PATH` 落文件；重启时
-  queued/running 标 `INTERRUPTED_BY_RESTART`）。
+- 任务工作目录在容器 `/tmp`（`OFFLINE_WORK_DIR`/`TEXTURE_WORK_DIR`）；
+  任务记录落 PostGIS `offline_jobs`（迁移 004，含日志/进度/结果），
+  重启后历史可见，queued/running 标 `interrupted` 明示未恢复执行。
+  无数据库的 dev-memory 模式只存进程内存，响应明示不持久；
+  `OFFLINE_JOB_STORE_PATH` 文件镜像保留为旧路径兼容。
 
 ## 已发布样例（真实数据，入仓）
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { HttpError } from './errors.mjs';
 import { aggregateFeatures, finalizeClusterSummaries, geometryBbox } from './geo.mjs';
 import { installPhase2Memory, installPhase2Pg } from './store-phase2.mjs';
+import { installPersistMemory, installPersistPg } from './store-persist.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const MIGRATIONS_DIR = path.resolve(here, '..', 'migrations');
@@ -99,6 +100,11 @@ export class MemoryStore {
   eventSeq = 0;
   resourceCategories = new Map(); // `${tenantId}:${id}` -> category row
   resources = new Map(); // `${tenantId}:${id}` -> resource row
+  // Persist + retention (methods in store-persist.mjs, migration 004).
+  offlineJobs = new Map(); // id -> job record (with tenantId)
+  textureStates = new Map(); // `${tenantId}:${packageId}` -> enabled
+  retentionPolicies = new Map(); // `${tenantId}:${layerId}` -> policy
+  retentionAudits = []; // dry-run/execute audit rows, insertion order
 
   async init() {}
 
@@ -296,6 +302,11 @@ export class MemoryStore {
     for (const [id, f] of this.features) if (f.layerId === layerId) this.features.delete(id);
     for (const [id, s] of this.snapshots) if (s.layerId === layerId) this.snapshots.delete(id);
     this.featureHistory = this.featureHistory.filter((h) => h.layerId !== layerId);
+    // Retention policy cascades with the layer (FK in PG); retention
+    // audits intentionally survive layer deletion in both stores.
+    for (const key of this.retentionPolicies.keys()) {
+      if (key.endsWith(`:${layerId}`)) this.retentionPolicies.delete(key);
+    }
     return true;
   }
 
@@ -583,6 +594,20 @@ export class PgStore {
     }
     this.pool = new pg.Pool({ connectionString: this.databaseUrl, max: 10 });
     if (autoMigrate) await this.migrate();
+    // Jobs queued/running in a previous process lost their worker
+    // subprocess with it: mark them 'interrupted' instead of leaving
+    // jobs that look alive forever (migration 004). A failure here
+    // (e.g. autoMigrate off and 004 not applied yet) is logged loudly;
+    // job creation itself will then fail visibly, never silently fall
+    // back to memory.
+    try {
+      const interrupted = await this.markInterruptedJobs();
+      if (interrupted > 0) {
+        console.log(`[atlasforge] marked ${interrupted} offline/texture job(s) interrupted (previous process ended mid-job; not resumed).`);
+      }
+    } catch (err) {
+      console.warn(`[atlasforge] interrupted-job sweep failed: ${err.message}. Apply migration 004_persist_retention.sql.`);
+    }
   }
 
   async migrate() {
@@ -1499,6 +1524,9 @@ function mapKey(row, tenantSlug, tenantStatus) {
 // resources) live in store-phase2.mjs and are installed on both stores.
 installPhase2Memory(MemoryStore);
 installPhase2Pg(PgStore);
+// Persist + retention methods (jobs / texture state / snapshot reclaim).
+installPersistMemory(MemoryStore);
+installPersistPg(PgStore);
 
 export function createStore(config) {
   return config.databaseUrl ? new PgStore(config.databaseUrl) : new MemoryStore();
