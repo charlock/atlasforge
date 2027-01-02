@@ -601,46 +601,51 @@ async function main(): Promise<void> {
           atlas.map.once("styledata", done);
           setTimeout(done, 3000);
         });
-        if (roads) {
-          atlas.map.addSource("mh-roads", { type: "geojson", data: roads });
+        const addManhattanLayers = (): void => {
+          if (!manhattanOn || atlas.map.getLayer("mh-buildings")) return;
+          if (roads) {
+            atlas.map.addSource("mh-roads", { type: "geojson", data: roads });
+            atlas.map.addLayer({
+              id: "mh-roads", type: "line", source: "mh-roads",
+              paint: { "line-color": "#94a3b8", "line-width": 1.2 },
+            });
+          }
+          atlas.map.addSource("mh-buildings",
+            { type: "geojson", data: buildings });
           atlas.map.addLayer({
-            id: "mh-roads", type: "line", source: "mh-roads",
-            paint: { "line-color": "#94a3b8", "line-width": 1.2 },
+            id: "mh-buildings", type: "fill-extrusion",
+            source: "mh-buildings",
+            paint: {
+              "fill-extrusion-color": [
+                "interpolate", ["linear"], ["get", "height"],
+                0, "#cbd5e1", 80, "#93c5fd", 200, "#2563eb",
+              ] as never,
+              "fill-extrusion-height": ["get", "height"] as never,
+              "fill-extrusion-opacity": 0.92,
+            },
           });
-        }
-        atlas.map.addSource("mh-buildings",
-          { type: "geojson", data: buildings });
-        atlas.map.addLayer({
-          id: "mh-buildings", type: "fill-extrusion",
-          source: "mh-buildings",
-          paint: {
-            "fill-extrusion-color": [
-              "interpolate", ["linear"], ["get", "height"],
-              0, "#cbd5e1", 80, "#93c5fd", 200, "#2563eb",
-            ] as never,
-            "fill-extrusion-height": ["get", "height"] as never,
-            "fill-extrusion-opacity": 0.92,
-          },
-        });
-        atlas.map.addSource("mh-pois", {
-          type: "geojson",
-          data: {
-            type: "FeatureCollection",
-            features: pois.map((poi) => ({
-              type: "Feature",
-              properties: { name: poi.name, category: poi.category },
-              geometry: { type: "Point", coordinates: poi.position },
-            })),
-          } as never,
-        });
-        atlas.map.addLayer({
-          id: "mh-pois", type: "circle", source: "mh-pois",
-          paint: {
-            "circle-radius": 4, "circle-color": "#dc2626",
-            "circle-stroke-color": "#ffffff", "circle-stroke-width": 1,
-          },
-        });
+          atlas.map.addSource("mh-pois", {
+            type: "geojson",
+            data: {
+              type: "FeatureCollection",
+              features: pois.map((poi) => ({
+                type: "Feature",
+                properties: { name: poi.name, category: poi.category },
+                geometry: { type: "Point", coordinates: poi.position },
+              })),
+            } as never,
+          });
+          atlas.map.addLayer({
+            id: "mh-pois", type: "circle", source: "mh-pois",
+            paint: {
+              "circle-radius": 4, "circle-color": "#dc2626",
+              "circle-stroke-color": "#ffffff", "circle-stroke-width": 1,
+            },
+          });
+        };
         manhattanOn = true;
+        atlas.map.on("styledata", addManhattanLayers);
+        addManhattanLayers();
         setSceneButtons();
         atlas.map.flyTo({
           center: [-73.9825, 40.7549], zoom: 15.2, pitch: 55,
@@ -709,6 +714,7 @@ async function main(): Promise<void> {
     manhattanOn = false;
     setSceneButtons();
     for (const id of MANHATTAN_TOOLS) atlas.tools.disable(id);
+    manhattanOn = false;
     removeManhattanLayers();
     delete document.documentElement.dataset.uxTheme;
     atlas.map.setStyle("/basemap/style.json");

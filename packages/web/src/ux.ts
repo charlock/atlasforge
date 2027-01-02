@@ -234,7 +234,8 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
 /* 弹出层交互范式：地图底部浮动 dock（shadcn toolbar 分组/分隔线）
    点工具弹出玻璃卡片在卡内操作，关闭回地图；侧栏退为可收起的
    次要入口。移动端 dock 横滚、卡片近全宽底部抽屉式。 */
-.maplibregl-canvas-container canvas + canvas{z-index:0!important}
+.deck-widget-container{z-index:0!important}
+.maplibregl-control-container{position:relative;z-index:3}
 .ux-dock{position:absolute;left:50%;transform:translateX(-50%);
   bottom:14px;z-index:6;display:flex;align-items:center;gap:2px;
   max-width:calc(100% - 16px);overflow-x:auto;padding:5px;
