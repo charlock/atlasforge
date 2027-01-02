@@ -52,8 +52,8 @@ export default function createDeckglVizTool(ctx: ToolContext): ToolHandle {
         getPosition: (d) => d.position,
         getElevationWeight: (d) => d.weight,
         getColorWeight: (d) => d.weight,
-        radius: 70,
-        elevationScale: 0.35,
+        radius: points.length > 5000 ? 70 : 32,
+        elevationScale: points.length > 5000 ? 0.35 : 9,
         extruded: true,
         coverage: 0.85,
         colorRange: [
