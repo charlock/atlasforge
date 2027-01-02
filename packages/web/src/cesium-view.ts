@@ -214,6 +214,10 @@ export class AtlasCesiumView {
         direction: new Cesium.Cartesian3(x, y, z),
       });
     }
+    // 底图瓦片为 512px 渲染包：默认 maximumScreenSpaceError=2 会选
+    // 过低级别瓦片放大糊成一片（道路/标签不可读）；1.0 让 Cesium
+    // 按屏幕误差选到 z14–15 细节，地形同受益。样例范围小，性能可控。
+    scene.globe.maximumScreenSpaceError = 1.0;
     scene.globe.showGroundAtmosphere = false;
     if (scene.skyAtmosphere) scene.skyAtmosphere.show = false;
     if (scene.skyBox) scene.skyBox.show = false;
