@@ -419,5 +419,5 @@
  },
  "sprite": "./sprites-v2/sprite",
  "version": 8,
- "glyphs": "./glyphs/{fontstack}/{range}.pbf"
+ "glyphs": "./glyphs-v2/{fontstack}/{range}.pbf"
 }
