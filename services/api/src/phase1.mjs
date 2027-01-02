@@ -395,8 +395,8 @@ export async function aggregate(ctx) {
     throw new HttpError(422, 'INVALID_LAYER_ID', 'layerId is required.');
   }
   const method = body.method;
-  if (!['grid', 'dbscan'].includes(method)) {
-    throw new HttpError(422, 'INVALID_AGGREGATE_METHOD', 'method must be "grid" or "dbscan".');
+  if (!['grid', 'dbscan', 'h3'].includes(method)) {
+    throw new HttpError(422, 'INVALID_AGGREGATE_METHOD', 'method must be "grid", "dbscan" or "h3".');
   }
   const cellSizeMeters = boundedNumber(body.cellSizeMeters, 1000, 10, 100000, 'cellSizeMeters');
   const epsMeters = boundedNumber(body.epsMeters, 500, 1, 100000, 'epsMeters');
@@ -404,12 +404,24 @@ export async function aggregate(ctx) {
   if (!Number.isInteger(minPointsRaw)) {
     throw new HttpError(422, 'INVALID_AGGREGATE_PARAMS', 'minPoints must be an integer.');
   }
+  const resolutionRaw = boundedNumber(body.resolution, 9, 0, 15, 'resolution');
+  if (!Number.isInteger(resolutionRaw)) {
+    throw new HttpError(422, 'INVALID_AGGREGATE_PARAMS', 'resolution must be an integer.');
+  }
   const result = await ctx.store.aggregateLayer(ctx.key.tenantId, body.layerId, {
     method, cellSizeMeters, epsMeters, minPoints: minPointsRaw,
+    resolution: resolutionRaw,
   });
   if (!result) throw layerNotFound();
   const production = ctx.store.mode === 'postgres';
-  const note = production
+  const h3Note = method === 'h3'
+    ? 'H3 hexagon aggregation (h3-js, Apache-2.0) over feature centroids ' +
+      'at the requested resolution; each cluster carries its H3 cell id and ' +
+      'boundary polygon. Computed in the application layer over centroids ' +
+      '(PostGIS h3-pg extension is not in the pinned image), same centroid ' +
+      'definition as grid/dbscan. '
+    : '';
+  const note = h3Note + (production
     ? 'Backend statistical aggregation in PostGIS (ST_ClusterDBSCAN for dbscan, ' +
       'ST_SnapToGrid grid for grid) over feature centroids in Web-Mercator metres; ' +
       'this is the statistical source of truth. Frontend supercluster is display-only. ' +
@@ -417,7 +429,7 @@ export async function aggregate(ctx) {
     : 'Dev-memory mode: JS equivalent of the PostGIS definition (ST_ClusterDBSCAN / ' +
       'ST_SnapToGrid grid over feature centroids in Web-Mercator metres); production ' +
       'runs the same definition in PostGIS. Frontend supercluster is display-only. ' +
-      'DBSCAN noise points are excluded from clusters and counted in noiseCount.';
+      'DBSCAN noise points are excluded from clusters and counted in noiseCount.');
   return {
     status: 200,
     body: {
@@ -427,7 +439,9 @@ export async function aggregate(ctx) {
         totalFeatures: result.totalFeatures,
         clusters: result.clusters,
         noiseCount: result.noiseCount,
-        ...(method === 'grid' ? { cellSizeMeters } : { epsMeters, minPoints: minPointsRaw }),
+        ...(method === 'grid' ? { cellSizeMeters }
+          : method === 'h3' ? { resolution: resolutionRaw }
+          : { epsMeters, minPoints: minPointsRaw }),
         note,
       },
     },

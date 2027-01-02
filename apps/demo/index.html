@@ -76,6 +76,19 @@
 <main>
   <div id="map" aria-label="地图"></div>
   <aside>
+    <section id="scene-section">
+      <h2 data-icon="map">演示场景</h2>
+      <p class="sec-note">陆家嘴为本站离线底图；曼哈顿为 Overture Maps 公开数据（同源供给，来源与许可见说明），可再现帖子视频的建筑、地点、聚合与热力效果。</p>
+      <div class="row">
+        <button id="btn-scene-lujiazui" data-testid="scene-lujiazui-btn" type="button" class="active" aria-pressed="true" data-icon="map">陆家嘴</button>
+        <button id="btn-scene-manhattan" data-testid="scene-manhattan-btn" type="button" aria-pressed="false" data-icon="building">曼哈顿（Overture 数据）</button>
+      </div>
+      <p class="note" id="scene-note" data-testid="scene-note">当前：陆家嘴示例场景。</p>
+      <details class="ux-adv">
+        <summary>曼哈顿数据来源与许可</summary>
+        <p class="note">地点数据取自 Overture Maps release 2026-12-16.0 places（中城曼哈顿范围，构建期获取后本站同源供给，不直连境外，许可 CDLA-Permissive-2.0，署名 Overture Maps Foundation）；建筑与道路为 OpenStreetMap 等价公开数据（ODbL-1.0，署名 © OpenStreetMap contributors）——Overture 建筑主题当时索引不可用且全量扫描超时，故用等价数据并明示。帖子视频的原始数据未公开，此为同源公开数据再现效果，不冒充视频原数据；底图仍为本站陆家嘴离线包，曼哈顿区域无矢量底图，建筑与地点为真实数据叠加。</p>
+      </details>
+    </section>
     <section id="tools-section">
       <h2 data-icon="puzzle">试用工具</h2>
       <p class="sec-note">勾选即打开、取消即关闭，刷新后自动恢复上次勾选。</p>

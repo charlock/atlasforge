@@ -160,6 +160,76 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
 .maplibregl-footprint-handle{
   display:flex;align-items:center;justify-content:center;
   color:var(--ux-accent)}
+
+/* 玻璃拟态浮动卡片（借鉴帖子视频的弹出层样式语言）：半透明玻璃底
+   + backdrop 模糊、16px 圆角、柔和阴影、浮于地图之上；出现/切换
+   平滑动效，reduced-motion 全降级；深色由 [data-ux-theme="dark"]
+   （昼夜滑杆夜间档）切换。新增 POI/路线/图层卡与既有弹出层
+   （popup/图例/导出弹窗/面板型控件）同一套。 */
+:root{--ux-glass-bg:rgba(255,255,255,.78);--ux-glass-border:rgba(255,255,255,.65);
+  --ux-glass-ink:#111827;--ux-glass-muted:#5b6472;
+  --ux-glass-shadow:0 12px 32px rgba(15,23,42,.18),0 2px 8px rgba(15,23,42,.10);
+  --ux-glass-radius:16px}
+[data-ux-theme="dark"]{--ux-glass-bg:rgba(15,23,42,.72);
+  --ux-glass-border:rgba(148,163,184,.35);--ux-glass-ink:#f1f5f9;
+  --ux-glass-muted:#a8b3c2;
+  --ux-glass-shadow:0 12px 32px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.35)}
+@keyframes ux-glass-in{from{opacity:0;transform:translateY(8px) scale(.98)}
+  to{opacity:1;transform:none}}
+.ux-glass,.maplibregl-popup-content,.gl-export-dialog,
+.maplibregl-legend-list,[data-atlas-tool].maplibregl-ctrl-group,
+.style-switcher-container{
+  background:var(--ux-glass-bg)!important;color:var(--ux-glass-ink);
+  border:1px solid var(--ux-glass-border)!important;
+  border-radius:var(--ux-glass-radius)!important;
+  box-shadow:var(--ux-glass-shadow)!important;
+  backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  animation:ux-glass-in .28s cubic-bezier(.22,.9,.3,1)}
+.ux-glass{padding:12px 14px;font-size:var(--ux-fs-body);max-width:min(340px,86vw)}
+.ux-glass h3{margin:0 0 4px;font-size:var(--ux-fs-section);
+  display:flex;align-items:center;gap:6px}
+.ux-glass .ux-glass-note{color:var(--ux-glass-muted);
+  font-size:var(--ux-fs-note);line-height:1.5;margin:4px 0}
+.ux-glass button{min-height:40px;padding:6px 12px;border-radius:10px;
+  border:1px solid var(--ux-glass-border);background:rgba(255,255,255,.35);
+  color:var(--ux-glass-ink);cursor:pointer;font-size:var(--ux-fs-body);
+  display:inline-flex;align-items:center;gap:5px;
+  transition:background .18s,transform .18s}
+[data-ux-theme="dark"] .ux-glass button{background:rgba(255,255,255,.08)}
+.ux-glass button:hover{transform:translateY(-1px)}
+.ux-glass button.active,.ux-glass button[aria-pressed="true"]{
+  background:var(--ux-accent);color:var(--ux-on-accent);border-color:var(--ux-accent)}
+.ux-glass button:focus-visible,.ux-glass input:focus-visible{
+  outline:2px solid var(--ux-accent);outline-offset:2px}
+.ux-glass button:disabled{opacity:.45;cursor:not-allowed}
+.ux-chip-row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.ux-chip{min-height:40px;padding:6px 12px;border-radius:var(--ux-radius-pill)!important}
+.ux-glass input[type="text"],.ux-glass input[type="search"]{
+  min-height:40px;width:100%;padding:6px 12px;border-radius:10px;
+  border:1px solid var(--ux-glass-border);background:rgba(255,255,255,.55);
+  color:var(--ux-glass-ink);font-size:var(--ux-fs-body)}
+[data-ux-theme="dark"] .ux-glass input[type="text"],
+[data-ux-theme="dark"] .ux-glass input[type="search"]{
+  background:rgba(255,255,255,.08)}
+.ux-glass input[type="range"]{width:100%;min-height:40px;accent-color:var(--ux-accent)}
+.ux-poi-list{max-height:38vh;overflow-y:auto;display:flex;
+  flex-direction:column;gap:6px;margin-top:8px}
+.ux-poi-item{display:flex;align-items:center;gap:8px;width:100%;
+  text-align:left;justify-content:flex-start}
+.ux-poi-item .ux-poi-meta{margin-left:auto;color:var(--ux-glass-muted);
+  font-size:var(--ux-fs-note);white-space:nowrap}
+.ux-glass .ux-switch-row{display:flex;align-items:center;gap:8px;
+  min-height:40px;cursor:pointer}
+.ux-glass .ux-switch-row input{width:18px;height:18px;accent-color:var(--ux-accent)}
+.maplibregl-popup-tip{border-top-color:var(--ux-glass-bg)!important;
+  border-bottom-color:var(--ux-glass-bg)!important}
+@media (prefers-reduced-motion:reduce){
+  .ux-glass,.maplibregl-popup-content,.gl-export-dialog,
+  .maplibregl-legend-list,[data-atlas-tool].maplibregl-ctrl-group,
+  .style-switcher-container{animation:none}
+  .ux-glass button{transition:none}
+  .ux-glass button:hover{transform:none}}
 `;
 
 /**
@@ -246,6 +316,20 @@ export const UX_ICON_PATHS: Record<string, string> = {
   "file-text": '<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M9 9l1 0" /><path d="M9 13l6 0" /><path d="M9 17l6 0" />', // tabler:file-text
   "file-upload": '<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M12 11v6" /><path d="M9.5 13.5l2.5 -2.5l2.5 2.5" />', // tabler:file-upload
   "ruler-measure": '<path d="M19.875 12c.621 0 1.125 .512 1.125 1.143v5.714c0 .631 -.504 1.143 -1.125 1.143h-15.875a1 1 0 0 1 -1 -1v-5.857c0 -.631 .504 -1.143 1.125 -1.143h15.75" /><path d="M9 12v2" /><path d="M6 12v3" /><path d="M12 12v3" /><path d="M18 12v3" /><path d="M15 12v2" /><path d="M3 3v4" /><path d="M3 5h18" /><path d="M21 3v4" />', // tabler:ruler-measure
+  hexagon: '<path d="M19.875 6.27a2.225 2.225 0 0 1 1.125 1.948v7.284c0 .809 -.443 1.555 -1.158 1.948l-6.75 4.27a2.269 2.269 0 0 1 -2.184 0l-6.75 -4.27a2.225 2.225 0 0 1 -1.158 -1.948v-7.285c0 -.809 .443 -1.554 1.158 -1.947l6.75 -3.98a2.33 2.33 0 0 1 2.25 0l6.75 3.98h-.033" />', // tabler:hexagon
+  "chart-bar": '<path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -6" /><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -10" /><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -14" /><path d="M4 20h14" />', // tabler:chart-bar
+  coffee: '<path d="M3 14c.83 .642 2.077 1.017 3.5 1c1.423 .017 2.67 -.358 3.5 -1c.83 -.642 2.077 -1.017 3.5 -1c1.423 -.017 2.67 .358 3.5 1" /><path d="M8 3a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2" /><path d="M12 3a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2" /><path d="M3 10h14v5a6 6 0 0 1 -6 6h-2a6 6 0 0 1 -6 -6v-5" /><path d="M16.746 16.726a3 3 0 1 0 .252 -5.555" />', // tabler:coffee
+  bed: '<path d="M5 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M22 17v-3h-20" /><path d="M2 8v9" /><path d="M12 14h10v-2a3 3 0 0 0 -3 -3h-7v5" />', // tabler:bed
+  utensils: '<path d="M19 3v12h-5c-.023 -3.681 .184 -7.406 5 -12m0 12v6h-1v-3m-10 -14v17m-3 -17v3a3 3 0 1 0 6 0v-3" />', // tabler:tools-kitchen-2
+  parking: '<path d="M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14" /><path d="M10 16v-8h2.667c.736 0 1.333 .895 1.333 2s-.597 2 -1.333 2h-2.667" />', // tabler:parking
+  charging: '<path d="M18 7l-1 1" /><path d="M14 11h1a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0v-7l-3 -3" /><path d="M4 20v-14a2 2 0 0 1 2 -2h6a2 2 0 0 1 2 2v14" /><path d="M9 11.5l-1.5 2.5h3l-1.5 2.5" /><path d="M3 20l12 0" /><path d="M4 8l10 0" />', // tabler:charging-pile
+  trees: '<path d="M16 5l3 3l-2 1l4 4l-3 1l4 4h-9" /><path d="M15 21l0 -3" /><path d="M8 13l-2 -2" /><path d="M8 12l2 -2" /><path d="M8 21v-13" /><path d="M5.824 16a3 3 0 0 1 -2.743 -3.69a3 3 0 0 1 .304 -4.833a3 3 0 0 1 4.615 -3.707a3 3 0 0 1 4.614 3.707a3 3 0 0 1 .305 4.833a3 3 0 0 1 -2.919 3.695h-4l-.176 -.005" />', // tabler:trees
+  walk: '<path d="M11 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M7 21l3 -4" /><path d="M16 21l-2 -4l-3 -3l1 -6" /><path d="M6 12l2 -3l4 -1l3 3l3 1" />', // tabler:walk
+  car: '<path d="M5 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M15 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M5 17h-2v-6l2 -5h9l4 5h1a2 2 0 0 1 2 2v4h-2m-4 0h-6m-6 -6h15m-6 0v-5" />', // tabler:car
+  bike: '<path d="M2 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /><path d="M16 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /><path d="M12 19v-4l-3 -3l5 -4l2 3h3" /><path d="M13.007 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />', // tabler:bike
+  "sun-moon": '<path d="M9.173 14.83a4 4 0 1 1 5.657 -5.657" /><path d="M11.294 12.707l.174 .247a7.5 7.5 0 0 0 8.845 2.492a9 9 0 0 1 -14.671 2.914" /><path d="M3 12h1" /><path d="M12 3v1" /><path d="M5.6 5.6l.7 .7" /><path d="M3 21l18 -18" />', // tabler:sun-moon
+  "circle-dashed": '<path d="M8.56 3.69a9 9 0 0 0 -2.92 1.95" /><path d="M3.69 8.56a9 9 0 0 0 -.69 3.44" /><path d="M3.69 15.44a9 9 0 0 0 1.95 2.92" /><path d="M8.56 20.31a9 9 0 0 0 3.44 .69" /><path d="M15.44 20.31a9 9 0 0 0 2.92 -1.95" /><path d="M20.31 15.44a9 9 0 0 0 .69 -3.44" /><path d="M20.31 8.56a9 9 0 0 0 -1.95 -2.92" /><path d="M15.44 3.69a9 9 0 0 0 -3.44 -.69" />', // tabler:circle-dashed
+  "map-pin-search": '<path d="M14.916 11.707a3 3 0 1 0 -2.916 2.293" /><path d="M11.991 21.485a1.994 1.994 0 0 1 -1.404 -.585l-4.244 -4.243a8 8 0 1 1 13.651 -5.351" /><path d="M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" /><path d="M20.2 20.2l1.8 1.8" />', // tabler:map-pin-search
   "north-star": '<path d="M3 12h18" /><path d="M12 21v-18" /><path d="M7.5 7.5l9 9" /><path d="M7.5 16.5l9 -9" />', // tabler:north-star
 };
 

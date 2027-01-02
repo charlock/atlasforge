@@ -1,0 +1,37 @@
+{
+ "scene": "manhattan-midtown",
+ "bbox": [
+  -73.995,
+  40.74,
+  -73.97,
+  40.77
+ ],
+ "release": "2026-12-16.0",
+ "buildings": 5876,
+ "roads": 1199,
+ "pois": 1118,
+ "poiCategories": {
+  "coffee": 250,
+  "hotel": 200,
+  "restaurant": 350,
+  "scenic": 150,
+  "parking": 150,
+  "charging": 18
+ },
+ "sources": [
+  {
+   "layer": "places",
+   "source": "Overture Maps places (release 2026-12-16.0, S3 anonymous, DuckDB bbox query)",
+   "license": "CDLA-Permissive-2.0",
+   "attribution": "Overture Maps Foundation"
+  },
+  {
+   "layer": "buildings+roads",
+   "source": "OpenStreetMap via Overpass API (equivalent public data; Overture buildings theme is 512 spatially-sorted parquet files and its STAC index returned HTTP 410 at fetch time, full scan timed out)",
+   "license": "ODbL-1.0",
+   "attribution": "© OpenStreetMap contributors"
+  }
+ ],
+ "note": "Post video original data is not public; this reproduces the effect with the same public data source family (Overture places) plus OSM equivalent buildings/roads. Not the video original dataset.",
+ "fetchedAt": "2027-01-02"
+}

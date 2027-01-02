@@ -227,6 +227,40 @@ async function main(): Promise<void> {
   };
   const ring = (demoScene.objects.find((o) => o.type === "path") as
     { coordinates?: [number, number][] } | undefined)?.coordinates ?? [];
+  let routeNetworkId = "";
+  const applyP2KeyEarly = (): void => {
+    const key = (document.getElementById("p2-key") as HTMLInputElement | null)
+      ?.value.trim() ||
+      (document.getElementById("layer-key") as HTMLInputElement | null)
+        ?.value.trim() || accessKey || "";
+    if (key) atlas.setAccessKey(key);
+  };
+  const roadPt = (name: string, coords: [number, number][]) => ({
+    type: "Feature" as const,
+    geometry: { type: "LineString" as const, coordinates: coords },
+    properties: { name },
+  });
+  const RN: Record<string, [number, number]> = {
+    N1: [121.4965, 31.2415], N2: [121.5005, 31.2425],
+    N3: [121.5045, 31.2405], N4: [121.5055, 31.2360],
+    N5: [121.5035, 31.2320], N6: [121.4990, 31.2310],
+    N7: [121.4955, 31.2340], C: [121.5010, 31.2365],
+  };
+  const demoRoadNetworkEarly = {
+    type: "FeatureCollection" as const,
+    features: [
+      roadPt("陆家嘴环路（北段）", [RN.N1, RN.N2]),
+      roadPt("陆家嘴环路（东北段）", [RN.N2, RN.N3]),
+      roadPt("陆家嘴环路（东段）", [RN.N3, RN.N4]),
+      roadPt("陆家嘴环路（东南段）", [RN.N4, RN.N5]),
+      roadPt("陆家嘴环路（南段）", [RN.N5, RN.N6]),
+      roadPt("陆家嘴环路（西南段）", [RN.N6, RN.N7]),
+      roadPt("陆家嘴环路（西段）", [RN.N7, RN.N1]),
+      roadPt("世纪大道（演示段）", [[121.4940, 31.2390], RN.C, RN.N5]),
+      roadPt("银城中路（演示段）", [[121.5020, 31.2418], RN.C, [121.5028, 31.2318]]),
+      roadPt("花园石桥路（演示段）", [RN.N7, [121.4985, 31.2355], RN.C, RN.N4]),
+    ],
+  };
   const toolOptions: Record<string, Record<string, unknown>> = {
     elevation: {
       tileUrl: "/textures/huangshan-dem/{z}/{x}/{y}.png?v=20270102",
@@ -249,6 +283,36 @@ async function main(): Promise<void> {
       ],
     },
     compare: { leftLabel: "当前底图", rightLabel: "对比底图（同源）" },
+    daynight: {
+      lightStyle: "/basemap/style.json",
+      darkStyle: "/basemap/style-dark.json",
+    },
+    "route-card": {
+      // 接后端路网 route：首次规划时导入演示路网（非导航数据），
+      // 之后复用；无密钥时后端 401，卡片明示失败原因。
+      planRoute: async (
+        from: [number, number], to: [number, number],
+      ) => {
+        applyP2KeyEarly();
+        if (!routeNetworkId) {
+          const network = await atlas.getClient().createRoadNetwork({
+            name: `陆家嘴演示路网-${new Date().toISOString().slice(0, 19)}`,
+            source: "demo：陆家嘴真实道路走向少量 LineString，非导航数据",
+            geojson: demoRoadNetworkEarly,
+          });
+          routeNetworkId = network.id;
+        }
+        const route = await atlas.planRoute({
+          networkId: routeNetworkId, from, to,
+        });
+        return {
+          distanceMeters: route.distanceMeters ?? 0,
+          durationSeconds: route.durationSeconds ?? 0,
+          geometry: route.result.geometry as
+            { type: string; coordinates: [number, number][] },
+        };
+      },
+    },
     "layers-control": {
       layers: [
         { id: "atlas-area-fill", label: "核心区填充" },
@@ -346,6 +410,168 @@ async function main(): Promise<void> {
       const status = await atlas.tools.enable("fail-demo");
       toolsLog(`故障模拟：这个工具没能打开（${status.error ?? ""}），其余工具与地图不受影响`);
     })();
+  });
+
+
+  // ---------- 曼哈顿演示场景（Overture Maps 同源数据） ----------
+  const sceneNote = document.getElementById("scene-note")!;
+  const btnLujiazui = document.getElementById(
+    "btn-scene-lujiazui") as HTMLButtonElement;
+  const btnManhattan = document.getElementById(
+    "btn-scene-manhattan") as HTMLButtonElement;
+  let manhattanOn = false;
+  let manhattanRoadNetworkId = "";
+  const MANHATTAN_TOOLS = ["poi-search", "circle-search", "route-card",
+    "deckgl-viz", "h3-hex", "daynight"];
+  const removeManhattanLayers = (): void => {
+    for (const id of ["mh-buildings", "mh-pois", "mh-roads"]) {
+      if (atlas.map.getLayer(id)) atlas.map.removeLayer(id);
+      if (atlas.map.getSource(id)) atlas.map.removeSource(id);
+    }
+  };
+  const setSceneButtons = (): void => {
+    btnLujiazui.classList.toggle("active", !manhattanOn);
+    btnLujiazui.setAttribute("aria-pressed", String(!manhattanOn));
+    btnManhattan.classList.toggle("active", manhattanOn);
+    btnManhattan.setAttribute("aria-pressed", String(manhattanOn));
+  };
+  btnManhattan.addEventListener("click", () => {
+    void (async () => {
+      if (manhattanOn) return;
+      btnManhattan.disabled = true;
+      sceneNote.textContent = "正在加载曼哈顿数据（本站同源）…";
+      try {
+        const [poisRes, buildingsRes, roadsRes, manifestRes] =
+          await Promise.all([
+            fetch("./manhattan/pois.json"),
+            fetch("./manhattan/buildings.geojson"),
+            fetch("./manhattan/roads.geojson"),
+            fetch("./manhattan/manifest.json"),
+          ]);
+        if (!poisRes.ok || !buildingsRes.ok) {
+          throw new Error("曼哈顿数据文件缺失");
+        }
+        const pois = await poisRes.json() as {
+          id: string; name: string; category: string;
+          position: [number, number]; note?: string;
+        }[];
+        const buildings = await buildingsRes.json();
+        const roads = roadsRes.ok ? await roadsRes.json() : null;
+        const manifest = manifestRes.ok ? await manifestRes.json() : {};
+        removeManhattanLayers();
+        if (roads) {
+          atlas.map.addSource("mh-roads", { type: "geojson", data: roads });
+          atlas.map.addLayer({
+            id: "mh-roads", type: "line", source: "mh-roads",
+            paint: { "line-color": "#94a3b8", "line-width": 1.2 },
+          });
+        }
+        atlas.map.addSource("mh-buildings",
+          { type: "geojson", data: buildings });
+        atlas.map.addLayer({
+          id: "mh-buildings", type: "fill-extrusion",
+          source: "mh-buildings",
+          paint: {
+            "fill-extrusion-color": [
+              "interpolate", ["linear"], ["get", "height"],
+              0, "#cbd5e1", 80, "#93c5fd", 200, "#2563eb",
+            ] as never,
+            "fill-extrusion-height": ["get", "height"] as never,
+            "fill-extrusion-opacity": 0.92,
+          },
+        });
+        atlas.map.addSource("mh-pois", {
+          type: "geojson",
+          data: {
+            type: "FeatureCollection",
+            features: pois.map((poi) => ({
+              type: "Feature",
+              properties: { name: poi.name, category: poi.category },
+              geometry: { type: "Point", coordinates: poi.position },
+            })),
+          } as never,
+        });
+        atlas.map.addLayer({
+          id: "mh-pois", type: "circle", source: "mh-pois",
+          paint: {
+            "circle-radius": 4, "circle-color": "#dc2626",
+            "circle-stroke-color": "#ffffff", "circle-stroke-width": 1,
+          },
+        });
+        manhattanOn = true;
+        setSceneButtons();
+        atlas.map.flyTo({
+          center: [-73.9825, 40.7549], zoom: 15.2, pitch: 55,
+          bearing: -18, duration: 1600,
+        });
+        sceneNote.textContent =
+          `当前：曼哈顿中城（Overture Maps ${manifest.release ?? ""}，` +
+          `${manifest.buildings ?? "?"} 栋建筑、${pois.length} 个地点，` +
+          `本站同源供给）。已自动打开找地点、画圈、路线、热力柱、` +
+          `六边形与昼夜工具，可在清单里逐个关闭。`;
+        log(sceneNote.textContent);
+        const points = pois.map((poi) => ({ position: poi.position }));
+        const dataNote = "Overture Maps 真实地点";
+        const planner = async (
+          from: [number, number], to: [number, number],
+        ) => {
+          applyP2KeyEarly();
+          if (!manhattanRoadNetworkId) {
+            if (!roads) throw new Error("曼哈顿路网数据缺失");
+            const network = await atlas.getClient().createRoadNetwork({
+              name: `曼哈顿演示路网-${new Date().toISOString().slice(0, 19)}`,
+              source: "Overture Maps transportation segment（中城曼哈顿）",
+              geojson: roads,
+            });
+            manhattanRoadNetworkId = network.id;
+          }
+          const route = await atlas.planRoute({
+            networkId: manhattanRoadNetworkId, from, to,
+          });
+          return {
+            distanceMeters: route.distanceMeters ?? 0,
+            durationSeconds: route.durationSeconds ?? 0,
+            geometry: route.result.geometry as
+              { type: string; coordinates: [number, number][] },
+          };
+        };
+        const optionsByTool: Record<string, Record<string, unknown>> = {
+          "poi-search": { pois, dataNote: "Overture Maps 真实地点（中城曼哈顿）" },
+          "circle-search": { pois },
+          "route-card": { pois, planRoute: planner },
+          "deckgl-viz": { points, dataNote },
+          "h3-hex": { points, dataNote, resolution: 10 },
+          daynight: {
+            lightStyle: "/basemap/style.json",
+            darkStyle: "/basemap/style-dark.json",
+          },
+        };
+        for (const id of MANHATTAN_TOOLS) {
+          atlas.tools.disable(id);
+          await atlas.tools.enable(id, optionsByTool[id]);
+        }
+      } catch (error) {
+        sceneNote.textContent =
+          `曼哈顿场景加载失败：${error instanceof Error ? error.message : String(error)}`;
+        log(sceneNote.textContent);
+      } finally {
+        btnManhattan.disabled = false;
+      }
+    })();
+  });
+  btnLujiazui.addEventListener("click", () => {
+    if (!manhattanOn) return;
+    manhattanOn = false;
+    setSceneButtons();
+    for (const id of MANHATTAN_TOOLS) atlas.tools.disable(id);
+    removeManhattanLayers();
+    delete document.documentElement.dataset.uxTheme;
+    atlas.map.flyTo({
+      center: demoScene.camera!.center, zoom: demoScene.camera!.zoom,
+      pitch: 0, bearing: 0, duration: 1400,
+    });
+    sceneNote.textContent = "当前：陆家嘴示例场景。";
+    log(sceneNote.textContent);
   });
 
   // 第 3 期三维演示：2D/3D 切换 + 3D Tiles 样例 + glTF Scene 模型

@@ -1877,6 +1877,7 @@ async function main(): Promise<void> {
     [121.5055, 31.2360], [121.5035, 31.2320], [121.4990, 31.2310],
     [121.4955, 31.2340], [121.4965, 31.2415],
   ];
+  let editorRouteNetworkId = "";
   const toolOptions: Record<string, Record<string, unknown>> = {
     compare: { leftLabel: "当前底图", rightLabel: "对比底图（同源）" },
     export: { filename: "atlasforge-editor" },
@@ -1933,6 +1934,48 @@ async function main(): Promise<void> {
         { id: "light", name: "浅色底图", styleUrl: "/basemap/style.json" },
         { id: "dark", name: "深色底图", styleUrl: "/basemap/style-dark.json" },
       ],
+    },
+    daynight: {
+      lightStyle: "/basemap/style.json",
+      darkStyle: "/basemap/style-dark.json",
+    },
+    "route-card": {
+      planRoute: async (
+        from: [number, number], to: [number, number],
+      ) => {
+        if (!editorRouteNetworkId) {
+          const network = await client.createRoadNetwork({
+            name: `陆家嘴演示路网-${new Date().toISOString().slice(0, 19)}`,
+            source: "editor：陆家嘴真实道路走向少量 LineString，非导航数据",
+            geojson: {
+              type: "FeatureCollection",
+              features: [{
+                type: "Feature",
+                geometry: { type: "LineString", coordinates: ring },
+                properties: { name: "陆家嘴环路（演示路网）" },
+              }, {
+                type: "Feature",
+                geometry: {
+                  type: "LineString",
+                  coordinates: [[121.4940, 31.2390], [121.5010, 31.2365],
+                    [121.5035, 31.2320]],
+                },
+                properties: { name: "世纪大道（演示段）" },
+              }],
+            } as never,
+          });
+          editorRouteNetworkId = network.id;
+        }
+        const route = await atlas.planRoute({
+          networkId: editorRouteNetworkId, from, to,
+        });
+        return {
+          distanceMeters: route.distanceMeters ?? 0,
+          durationSeconds: route.durationSeconds ?? 0,
+          geometry: route.result.geometry as
+            { type: string; coordinates: [number, number][] },
+        };
+      },
     },
   };
   const checklist = mountToolChecklist(

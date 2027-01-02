@@ -120,4 +120,58 @@ export const BUILTIN_TOOLS: ToolPluginDefinition[] = [
     },
     load: async () => (await import("./adapters/style-switcher.js")).default,
   },
+  {
+    manifest: {
+      id: "deckgl-viz", name: "大数据可视化", icon: "chart-bar", version: "1.0.0",
+      dependencies: ["@deck.gl/mapbox@9.3.12", "@deck.gl/layers@9.3.12", "@deck.gl/aggregation-layers@9.3.12"],
+      origin: "third-party", license: "MIT",
+      description: "万级点的热力柱、联系弧线与散点",
+    },
+    load: async () => (await import("./adapters/deckgl-viz.js")).default,
+  },
+  {
+    manifest: {
+      id: "daynight", name: "昼夜时间", icon: "sun-moon", version: "1.0.0",
+      dependencies: ["atlasforge:builtin"],
+      origin: "builtin", license: "MIT（自研）",
+      description: "拖动时间切换白天、黄昏与夜晚",
+    },
+    load: async () => (await import("./adapters/daynight.js")).default,
+  },
+  {
+    manifest: {
+      id: "poi-search", name: "找地点", icon: "map-pin-search", version: "1.0.0",
+      dependencies: ["atlasforge:builtin"],
+      origin: "builtin", license: "MIT（自研）",
+      description: "搜索地点、按咖啡停车等分类筛选",
+    },
+    load: async () => (await import("./adapters/poi-search.js")).default,
+  },
+  {
+    manifest: {
+      id: "circle-search", name: "画圈找附近", icon: "circle-dashed", version: "1.0.0",
+      dependencies: ["atlasforge:builtin"],
+      origin: "builtin", license: "MIT（自研）",
+      description: "在地图画一个圈，看圈里有哪些地点",
+    },
+    load: async () => (await import("./adapters/circle-search.js")).default,
+  },
+  {
+    manifest: {
+      id: "h3-hex", name: "六边形密集图", icon: "hexagon", version: "1.0.0",
+      dependencies: ["h3-js@4.5.0"],
+      origin: "third-party", license: "Apache-2.0",
+      description: "用六边形格子看哪里最密集",
+    },
+    load: async () => (await import("./adapters/h3-hex.js")).default,
+  },
+  {
+    manifest: {
+      id: "route-card", name: "路线与时长", icon: "route", version: "1.0.0",
+      dependencies: ["atlasforge:builtin"],
+      origin: "builtin", license: "MIT（自研）",
+      description: "选起点终点，看路线、距离与预计时长",
+    },
+    load: async () => (await import("./adapters/route-card.js")).default,
+  },
 ];

@@ -74,3 +74,17 @@ test("浮动控件图标：映射齐全且 CSS 清第三方背景图", async () 
   assert.match(ATLAS_UX_CSS, /compare-swiper-vertical/);
   assert.match(ATLAS_UX_CSS, /style-switcher-item\.selected::after/);
 });
+
+test("玻璃拟态弹出层：模糊/圆角/动效/reduced-motion/深色", () => {
+  assert.match(ATLAS_UX_CSS, /\.ux-glass/);
+  assert.match(ATLAS_UX_CSS, /backdrop-filter:blur\(14px\)/);
+  assert.match(ATLAS_UX_CSS, /--ux-glass-radius:16px/);
+  assert.match(ATLAS_UX_CSS, /prefers-reduced-motion:reduce/);
+  assert.match(ATLAS_UX_CSS, /\[data-ux-theme="dark"\]/);
+  assert.match(ATLAS_UX_CSS, /\.maplibregl-popup-content/);
+  for (const name of ["hexagon", "chart-bar", "coffee", "bed", "parking",
+    "charging", "sun-moon", "circle-dashed", "map-pin-search", "walk",
+    "car", "bike"]) {
+    assert.ok(UX_ICON_PATHS[name], name);
+  }
+});

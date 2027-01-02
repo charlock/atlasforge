@@ -100,15 +100,15 @@ JSON-Schema 子集 `{required: [...], properties: {name: {type}}}`。
 
 ## 聚合 Aggregate
 
-`POST /api/v1/aggregate`（`aggregate:run`）：
+`POST /api/v1/aggregate`（`aggregate:run`，method 支持 `grid`/`dbscan`/`h3`；h3 带 `resolution` 0–15，返回每簇 `cell` 与六边形 `boundary`，应用层 h3-js 分格、口径见响应 note）：
 
 ```json
-{ "layerId": "uuid", "method": "grid | dbscan",
-  "cellSizeMeters": 1000, "epsMeters": 500, "minPoints": 3 }
+{ "layerId": "uuid", "method": "grid | dbscan | h3",
+  "cellSizeMeters": 1000, "epsMeters": 500, "minPoints": 3, "resolution": 9 }
 ```
 
 → `{data: {method, layerId, totalFeatures, clusters: [{id, count, center: [lng,lat], bbox}],
-noiseCount, cellSizeMeters | epsMeters+minPoints, note}}`
+noiseCount, cellSizeMeters | epsMeters+minPoints | resolution, note}}`（h3 的 clusters 另带 `cell` 与六边形 `boundary`）
 
 - 统计口径：**后端统计**——生产 PostGIS `ST_ClusterDBSCAN`（dbscan）/
   `ST_SnapToGrid` 网格（grid），对象为要素质心、距离为 Web Mercator 米；

@@ -141,7 +141,7 @@ export interface SnapshotDetail {
   [key: string]: unknown;
 }
 
-export type AggregateMethod = "grid" | "dbscan";
+export type AggregateMethod = "grid" | "dbscan" | "h3";
 
 export interface AggregateRequest {
   layerId: string;
@@ -149,6 +149,8 @@ export interface AggregateRequest {
   cellSizeMeters?: number;
   epsMeters?: number;
   minPoints?: number;
+  /** H3 分辨率 0–15（method=h3，缺省 9）。 */
+  resolution?: number;
 }
 
 export interface AggregateCluster {
@@ -157,6 +159,9 @@ export interface AggregateCluster {
   /** 聚类中心：[lng, lat] 或 {lng, lat}，读取端两种都认。 */
   center: LngLat | { lng: number; lat: number } | { lon: number; lat: number };
   bbox?: BBox;
+  /** method=h3 时的 H3 单元 id 与六边形边界（[lng,lat][]）。 */
+  cell?: string;
+  boundary?: LngLat[];
   [key: string]: unknown;
 }
 

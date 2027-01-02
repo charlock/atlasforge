@@ -1221,7 +1221,7 @@ export class PgStore {
     });
   }
 
-  async aggregateLayer(tenantId, layerId, { method, cellSizeMeters, epsMeters, minPoints }) {
+  async aggregateLayer(tenantId, layerId, { method, cellSizeMeters, epsMeters, minPoints, resolution }) {
     if (!isUuid(layerId)) return null;
     return this.#tx(tenantId, async (client) => {
       const layer = await client.query(
@@ -1241,6 +1241,21 @@ export class PgStore {
         avg(ST_X(c)) AS cx, avg(ST_Y(c)) AS cy,
         min(ST_XMin(g)) AS min_lng, min(ST_YMin(g)) AS min_lat,
         max(ST_XMax(g)) AS max_lng, max(ST_YMax(g)) AS max_lat`;
+      if (method === 'h3') {
+        // H3 分格在应用层 h3-js 完成（钉版镜像无 h3-pg 扩展）：
+        // PostGIS 取质心，口径与 grid/dbscan 一致，note 明示。
+        const { rows: pts } = await client.query(
+          `SELECT ST_AsGeoJSON(ST_Centroid(geometry)) AS c,
+                  ST_AsGeoJSON(geometry) AS g
+             FROM features WHERE tenant_id = $1 AND layer_id = $2`,
+          [tenantId, layerId],
+        );
+        const features = pts.map((r) => ({ geometry: JSON.parse(r.g) }));
+        const { clusters, noiseCount } = aggregateFeatures(features, {
+          method: 'h3', resolution: resolution ?? 9,
+        });
+        return { totalFeatures, clusters, noiseCount };
+      }
       let rows;
       if (method === 'dbscan') {
         ({ rows } = await client.query(

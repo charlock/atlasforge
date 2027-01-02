@@ -51,6 +51,13 @@ await cp(join(dataRoot, "models"), join(dist, "3d/models"),
   { recursive: true });
 console.log("copied sample 3d assets -> dist/3d/{3dtiles,models}");
 
+// 曼哈顿演示场景数据（Overture Maps 构建期抽取，见
+// pipeline/fetch_manhattan_overture.py 与 deploy/data/manhattan/
+// manifest.json）：同源供给，运行时零境外请求。
+await cp(join(dataRoot, "manhattan"), join(dist, "manhattan"),
+  { recursive: true });
+console.log("copied manhattan scene -> dist/manhattan");
+
 const result = await build({
   entryPoints: [join(here, "src/main.ts")],
   bundle: true,

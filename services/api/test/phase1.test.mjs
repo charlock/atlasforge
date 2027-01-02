@@ -400,6 +400,19 @@ test('grid and dbscan aggregation with explicit statistical note', async () => {
   assert.deepEqual(dbscan.json.data.clusters.map((c) => c.count), [5, 4]);
   assert.equal(dbscan.json.data.noiseCount, 1, 'far outlier is DBSCAN noise');
 
+  const h3 = await call('POST', '/api/v1/aggregate', {
+    body: { layerId: layer.id, method: 'h3', resolution: 9 },
+  });
+  assert.equal(h3.status, 200, JSON.stringify(h3.json));
+  assert.equal(h3.json.data.method, 'h3');
+  assert.equal(h3.json.data.resolution, 9);
+  assert.equal(h3.json.data.clusters.reduce((sum, c) => sum + c.count, 0), 10);
+  for (const cluster of h3.json.data.clusters) {
+    assert.match(cluster.cell, /^[0-9a-f]+$/);
+    assert.ok(cluster.boundary.length >= 6, 'hexagon boundary');
+  }
+  assert.match(h3.json.data.note, /h3-js/);
+
   const badMethod = await call('POST', '/api/v1/aggregate', {
     body: { layerId: layer.id, method: 'kmeans' },
   });

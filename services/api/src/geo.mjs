@@ -9,6 +9,8 @@
  * different口径. Coordinates are WGS84 [lng, lat] everywhere (D1).
  */
 
+import { cellToBoundary, cellToLatLng, latLngToCell } from 'h3-js';
+
 export const GEOMETRY_TYPES = ['Point', 'LineString', 'Polygon',
   'MultiPoint', 'MultiLineString', 'MultiPolygon'];
 
@@ -335,8 +337,38 @@ export function dbscanAggregate(features, epsMeters, minPoints) {
   return { clusters: finalizeClusters([...groups.values()]), noiseCount };
 }
 
-export function aggregateFeatures(features, { method, cellSizeMeters = 1000, epsMeters = 500, minPoints = 3 }) {
-  return method === 'dbscan'
-    ? dbscanAggregate(features, epsMeters, minPoints)
-    : gridAggregate(features, cellSizeMeters);
+/**
+ * H3 hexagon aggregation over feature centroids (h3-js, Apache-2.0).
+ * Same centroid口径 as grid/dbscan; cell id + boundary polygon are
+ * returned per cluster so the frontend can render true hexagons.
+ * Note: this is application-layer h3-js over centroids fetched from
+ * PostGIS, not the h3-pg database extension (not in the pinned image).
+ */
+export function h3Aggregate(features, resolution = 9) {
+  const cells = new Map();
+  for (const feature of features) {
+    const center = geometryCentroid(feature.geometry);
+    if (!center) continue;
+    const cell = latLngToCell(center[1], center[0], resolution);
+    if (!cells.has(cell)) cells.set(cell, []);
+    cells.get(cell).push({ center, bbox: geometryBbox(feature.geometry) });
+  }
+  const clusters = [...cells.entries()].map(([cell, group]) => {
+    const summary = summarizeCluster(group);
+    const [lat, lng] = cellToLatLng(cell);
+    return {
+      ...summary,
+      center: [round6(lng), round6(lat)],
+      cell,
+      boundary: cellToBoundary(cell, true).map(([x, y]) => [round6(x), round6(y)]),
+    };
+  }).sort((a, b) => b.count - a.count || a.cell.localeCompare(b.cell))
+    .map((cluster, i) => ({ id: i + 1, ...cluster }));
+  return { clusters, noiseCount: 0 };
+}
+
+export function aggregateFeatures(features, { method, cellSizeMeters = 1000, epsMeters = 500, minPoints = 3, resolution = 9 }) {
+  if (method === 'dbscan') return dbscanAggregate(features, epsMeters, minPoints);
+  if (method === 'h3') return h3Aggregate(features, resolution);
+  return gridAggregate(features, cellSizeMeters);
 }

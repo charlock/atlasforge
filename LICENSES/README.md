@@ -36,6 +36,9 @@
 | maplibre-gl-footprint 1.0.0（git tag） | 真实尺寸摆放工具（懒加载） | MIT | 保留声明；npm 未发布，git 钉 tag |
 | map-gl-style-switcher 0.11.0 | 样式切换工具（懒加载，只用 vanilla 入口） | MIT | 保留声明；包内境外预设底图不用 |
 | Tabler Icons 3.65.0（outline，只取用到的图标内联 SVG） | demo/editor 插件与工具栏图标（map 分类优先） | MIT（Copyright (c) 2020-2026 Paweł Kuna） | 保留版权与许可声明；图标内联同源供给，零境外请求 |
+| deck.gl 9.3.12（@deck.gl/mapbox/layers/aggregation-layers，懒加载） | 大数据可视化工具（热力柱/弧线/散点） | MIT | 保留声明；只在勾选工具时加载独立 chunk |
+| h3-js 4.5.0（懒加载 + API 服务端） | H3 六边形聚合（前端工具与后端 aggregate method=h3） | Apache-2.0 | 保留声明；后端为应用层分格，非 h3-pg 扩展 |
+| Overture Maps 数据（release 2026-12-16.0，曼哈顿演示场景） | places 演示数据 + OSM 建筑/道路等价数据，同源供给 | places: CDLA-Permissive-2.0；建筑/道路 OSM ODbL-1.0（见场景 manifest） | 署名 Overture Maps Foundation 与各数据源；ODbL 部分 share-alike 义务同 OSM 节 |
 | **OpenStreetMap 数据** | **底图与路网数据源** | **ODbL 1.0** | **见下节，署名不可省略** |
 | OpenMapTiles schema | 瓦片图层结构 | BSD-3-Clause（schema）/ CC-BY（文档，以上游为准） | 样例瓦片经 OpenFreeMap 瓦片集抓取，署名含 OpenMapTiles 与 OSM |
 
