@@ -41,6 +41,19 @@ const DEFAULT_VIEWPORT_HEIGHT = 800;
 const DEFAULT_FOV_Y_DEG = 60;
 /** MapLibre pitch 实际上限（度）。 */
 export const MAPLIBRE_MAX_PITCH_DEG = 85;
+/**
+ * 三维相机俯仰上限（MapLibre 口径）：再斜 Cesium 相机接近地平线，
+ * 地面被极端拉伸成纯色斜面、底图不可读（主人 2027-01-02 截图
+ * 实测）。切三维与三维内倾斜拖拽都钳制到此值（Cesium pitch -15°），
+ * 回切 2D 同样钳制，明示不假装等价。
+ */
+export const CESIUM_MAX_TILT_PITCH_DEG = 75;
+/** 三维相机到注视点距离下限（米）：再近底图瓦片放大糊成一片。 */
+export const CESIUM_MIN_RANGE_METERS = 500;
+/** 三维相机到注视点距离上限（米）：再远地面缩成一点不可读。 */
+export const CESIUM_MAX_RANGE_METERS = 80000;
+/** 三维相机离地高度下限（米）：防倾斜/平移把相机压到地面。 */
+export const CESIUM_MIN_CAMERA_HEIGHT_METERS = 150;
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
@@ -87,11 +100,16 @@ export function heightToMetersPerPixel(
 export function mapLibreCameraToCesium(
   camera: Camera, options: CameraSyncOptions = {},
 ): CesiumCameraParams {
-  const pitchDeg = clamp(camera.pitch ?? 0, 0, MAPLIBRE_MAX_PITCH_DEG);
+  const pitchDeg = clamp(camera.pitch ?? 0, 0, CESIUM_MAX_TILT_PITCH_DEG);
   const mpp = zoomToMetersPerPixel(camera.zoom, camera.center[1]);
-  const equivalentHeightMeters = metersPerPixelToHeight(mpp, options);
-  const rangeMeters =
-    equivalentHeightMeters / Math.cos((pitchDeg * Math.PI) / 180);
+  const equivalentHeightMeters = clamp(
+    metersPerPixelToHeight(mpp, options),
+    CESIUM_MIN_RANGE_METERS * Math.cos(
+      (CESIUM_MAX_TILT_PITCH_DEG * Math.PI) / 180),
+    CESIUM_MAX_RANGE_METERS);
+  const rangeMeters = clamp(
+    equivalentHeightMeters / Math.cos((pitchDeg * Math.PI) / 180),
+    CESIUM_MIN_RANGE_METERS, CESIUM_MAX_RANGE_METERS);
   return {
     center: [camera.center[0], camera.center[1]],
     headingDeg: normalizeBearingDeg(camera.bearing ?? 0),
@@ -105,7 +123,7 @@ export function mapLibreCameraToCesium(
 export function cesiumCameraToMapLibre(
   params: CesiumCameraParams, options: CameraSyncOptions = {},
 ): Camera {
-  const pitchDeg = clamp(params.pitchDeg + 90, 0, MAPLIBRE_MAX_PITCH_DEG);
+  const pitchDeg = clamp(params.pitchDeg + 90, 0, CESIUM_MAX_TILT_PITCH_DEG);
   const mpp = heightToMetersPerPixel(
     Math.max(params.equivalentHeightMeters, 1), options);
   return {

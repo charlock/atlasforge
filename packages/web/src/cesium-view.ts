@@ -30,6 +30,10 @@
 import type * as CesiumTypes from "cesium";
 import type { Camera, LngLat, SceneObject } from "@atlasforge/core";
 import {
+  CESIUM_MAX_RANGE_METERS,
+  CESIUM_MAX_TILT_PITCH_DEG,
+  CESIUM_MIN_CAMERA_HEIGHT_METERS,
+  CESIUM_MIN_RANGE_METERS,
   cesiumCameraToMapLibre,
   mapLibreCameraToCesium,
   type CameraSyncOptions,
@@ -126,6 +130,7 @@ export class AtlasCesiumView {
   private readonly entityObjectIds = new Map<string, string>();
   private readonly tilesets = new Map<string, CesiumTypes.Cesium3DTileset>();
   private pickHandler: CesiumTypes.ScreenSpaceEventHandler | null = null;
+  private removeCameraGuard: (() => void) | null = null;
   private destroyed = false;
   private terrainState: CesiumTerrainState = ellipsoidTerrainState();
   private basemapState: CesiumBasemapState = cesiumBasemapState(null);
@@ -224,6 +229,13 @@ export class AtlasCesiumView {
     scene.backgroundColor = Cesium.Color.fromCssColorString("#0b1d33");
     scene.fog.enabled = false;
     scene.verticalExaggeration = options.verticalExaggeration ?? 1;
+    // 相机约束：默认控制器可倾斜过地平线、拉近到地面，地面被极端
+    // 拉伸成纯色斜面底图不可读（主人 2027-01-02 截图实测）。距离
+    // 上下限由控制器钳制，俯仰/离地高度由 bindCameraGuard 每帧钳制。
+    const controller = scene.screenSpaceCameraController;
+    controller.minimumZoomDistance = CESIUM_MIN_RANGE_METERS;
+    controller.maximumZoomDistance = CESIUM_MAX_RANGE_METERS;
+    controller.enableCollisionDetection = true;
     // 深度检测开启：模型/建筑遮挡关系真实呈现，不穿地透视
     scene.globe.depthTestAgainstTerrain = false;
 
@@ -245,6 +257,7 @@ export class AtlasCesiumView {
         { alpha: options.imageryAlpha ?? 1 }));
     }
     view.bindPicking();
+    view.bindCameraGuard();
     if (normalizeTerrainUrl(options.terrainUrl)) {
       // 真地形加载失败只降级椭球并明示（setTerrainUrl 内部处理），
       // 不让整个三维视图创建失败。
@@ -415,8 +428,8 @@ export class AtlasCesiumView {
       params.center[0], params.center[1], 0);
     this.viewer.camera.lookAt(center, new Cesium.HeadingPitchRange(
       Cesium.Math.toRadians(params.headingDeg),
-      Cesium.Math.toRadians(params.pitchDeg),
-      params.rangeMeters,
+      Cesium.Math.toRadians(clampCesiumPitchDeg(params.pitchDeg)),
+      clampRangeMeters(params.rangeMeters),
     ));
     // 解除 lookAt 变换锁定，恢复自由相机（位置/朝向不变）
     this.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
@@ -463,6 +476,8 @@ export class AtlasCesiumView {
   /** 飞到指定中心（保持当前朝向，pitchDeg 俯仰，rangeMeters 相机距离）。 */
   flyToCenter(center: LngLat, rangeMeters = 1500, pitchDeg = -45): void {
     const { Cesium } = this;
+    rangeMeters = clampRangeMeters(rangeMeters);
+    pitchDeg = clampCesiumPitchDeg(pitchDeg);
     const centerCartesian = Cesium.Cartesian3.fromDegrees(
       center[0], center[1], 0);
     const heading = this.viewer.camera.heading;
@@ -494,9 +509,44 @@ export class AtlasCesiumView {
     this.destroyed = true;
     this.pickHandler?.destroy();
     this.pickHandler = null;
+    this.removeCameraGuard?.();
+    this.removeCameraGuard = null;
     this.tilesets.clear();
     this.entityObjectIds.clear();
     if (!this.viewer.isDestroyed()) this.viewer.destroy();
+  }
+
+  /**
+   * 相机守卫（每帧）：俯仰不越过地平线方向（Cesium pitch 上限
+   * -(90-75)=-15°）、离地高度不低于下限。倾斜拖拽/平移把相机压到
+   * 近地面平视时地面极端拉伸、底图不可读，守卫把视角拉回可读
+   * 范围；正常俯视/斜视（飞黄山 -25°、曼哈顿 -35°）不受影响。
+   */
+  private bindCameraGuard(): void {
+    const { Cesium } = this;
+    const maxPitchRad = Cesium.Math.toRadians(
+      CESIUM_MAX_TILT_PITCH_DEG - 90);
+    this.removeCameraGuard = this.viewer.scene.preRender.addEventListener(
+      () => {
+        if (this.destroyed) return;
+        const camera = this.viewer.camera;
+        const carto = camera.positionCartographic;
+        const tooFlat = camera.pitch > maxPitchRad;
+        const tooLow = carto.height < CESIUM_MIN_CAMERA_HEIGHT_METERS;
+        if (!tooFlat && !tooLow) return;
+        camera.setView({
+          destination: tooLow
+            ? Cesium.Cartesian3.fromRadians(
+              carto.longitude, carto.latitude,
+              CESIUM_MIN_CAMERA_HEIGHT_METERS)
+            : camera.position.clone(),
+          orientation: {
+            heading: camera.heading,
+            pitch: tooFlat ? maxPitchRad : camera.pitch,
+            roll: 0,
+          },
+        });
+      });
   }
 
   private viewportHeightPx(): number {
@@ -620,6 +670,17 @@ export class AtlasCesiumView {
       }
     }
   }
+}
+
+/** Cesium pitch（度）钳制到可读范围 [-90, -15]。 */
+function clampCesiumPitchDeg(pitchDeg: number): number {
+  return Math.min(CESIUM_MAX_TILT_PITCH_DEG - 90,
+    Math.max(-90, pitchDeg));
+}
+
+function clampRangeMeters(rangeMeters: number): number {
+  return Math.min(CESIUM_MAX_RANGE_METERS,
+    Math.max(CESIUM_MIN_RANGE_METERS, rangeMeters));
 }
 
 let widgetsCssInjectedFor: string | null = null;
