@@ -1512,6 +1512,7 @@ function setDrawMode(mode: DrawMode): void {
     ["btn-place-asset", "place-asset"], ["btn-res-pick", "pick-resource"],
   ] as const) {
     $(id).classList.toggle("active", m === mode);
+    $(id).setAttribute("aria-pressed", String(m === mode));
   }
   renderVertexMarkers();
   updateDrawToolAvailability();
@@ -2025,6 +2026,7 @@ async function main(): Promise<void> {
         btnView3d.innerHTML = uxIcon("cube") +
           (target === "3d" ? "切换回平面" : "切换到三维");
         btnView3d.classList.toggle("active", target === "3d");
+        btnView3d.setAttribute("aria-pressed", String(target === "3d"));
         if (target === "3d") {
           const bm = atlas.getCesiumBasemapState();
           setStatus(bm?.enabled

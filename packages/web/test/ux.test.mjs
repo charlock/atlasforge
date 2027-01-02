@@ -11,7 +11,7 @@ test("图标集：统一线宽/圆角，16/20 两档，未知图标回退 info",
   }
   const icon = uxIcon("pen", 20);
   assert.match(icon, /width="20" height="20"/);
-  assert.match(icon, /stroke-width="1\.8"/);
+  assert.match(icon, /stroke-width="2"/);
   assert.match(icon, /stroke-linecap="round"/);
   assert.match(uxIcon("不存在的图标"), /viewBox="0 0 24 24"/);
   assert.match(ATLAS_UX_CSS, /--ux-accent:/);

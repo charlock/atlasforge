@@ -365,6 +365,7 @@ async function main(): Promise<void> {
         await atlas.setViewMode(target);
         btnView3d.innerHTML = uxIcon("cube") + (target === "3d" ? "切换回平面" : "切换到三维");
         btnView3d.classList.toggle("active", target === "3d");
+        btnView3d.setAttribute("aria-pressed", String(target === "3d"));
         p3Log(target === "3d"
           ? "已切换到三维，标注和路线都在"
           : "已切换回平面地图");
@@ -386,7 +387,7 @@ async function main(): Promise<void> {
       try {
         if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
         btnView3d.innerHTML = uxIcon("cube") + "切换回平面";
-        btnView3d.classList.add("active");
+        btnView3d.classList.add("active"); btnView3d.setAttribute("aria-pressed", "true");
         const url = new URL(
           "./3d/3dtiles/lujiazui-sample/tileset.json",
           window.location.href).href;
@@ -403,7 +404,7 @@ async function main(): Promise<void> {
       try {
         if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
         btnView3d.innerHTML = uxIcon("cube") + "切换回平面";
-        btnView3d.classList.add("active");
+        btnView3d.classList.add("active"); btnView3d.setAttribute("aria-pressed", "true");
         atlas.getCesiumView()?.flyToCenter([121.5005, 31.2365], 2600, -42);
         p3Log("三维视角已飞到陆家嘴");
         updateNextBar();
@@ -417,7 +418,7 @@ async function main(): Promise<void> {
       try {
         if (atlas.getViewMode() !== "3d") await atlas.setViewMode("3d");
         btnView3d.innerHTML = uxIcon("cube") + "切换回平面";
-        btnView3d.classList.add("active");
+        btnView3d.classList.add("active"); btnView3d.setAttribute("aria-pressed", "true");
         const state = await atlas.setCesiumTerrain({
           terrainUrl: "/terrain/huangshan/",
           terrainBounds: [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
@@ -450,14 +451,14 @@ async function main(): Promise<void> {
   btnBox.addEventListener("click", () => {
     if (atlas.isBoxSelectEnabled()) {
       atlas.disableBoxSelect();
-      btnBox.classList.remove("active");
+      btnBox.classList.remove("active"); btnBox.setAttribute("aria-pressed", "false");
       btnBox.innerHTML = uxIcon("box-select") + "框选模式";
       log("框选模式关闭");
     } else {
       atlas.enableBoxSelect({
         mode: chkInvert.checked ? "invert" : chkAppend.checked ? "append" : "replace",
       });
-      btnBox.classList.add("active");
+      btnBox.classList.add("active"); btnBox.setAttribute("aria-pressed", "true");
       btnBox.innerHTML = uxIcon("box-select") + "框选中（拖拽画框）";
       log("框选模式开启：拖拽画框");
     }

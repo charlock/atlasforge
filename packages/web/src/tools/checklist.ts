@@ -116,9 +116,9 @@ export function mountToolChecklist(
 
   container.classList.add("atlas-tool-checklist");
   container.innerHTML = `
-    <div class="atc-actions">
+    <div class="atc-actions ux-toolbar" role="toolbar" aria-label="插件清单工具栏">
       <button type="button" data-testid="tools-check-all-btn">全选激活</button>
-      <button type="button" data-testid="tools-uncheck-all-btn">全部停用</button>
+      <span class="ux-toolbar-separator" aria-hidden="true"></span><button type="button" data-testid="tools-uncheck-all-btn">全部停用</button>
       <span class="atc-count" data-testid="tools-checked-count"></span>
     </div>` + statuses.map((s) => `
     <label class="atc-row" data-tool-row="${escapeHtml(s.manifest.id)}"
@@ -160,6 +160,7 @@ export function mountToolChecklist(
     const on = status.state === "enabled" || status.state === "loading";
     box.checked = on;
     row.classList.toggle("atc-on", on);
+    row.setAttribute("aria-pressed", String(on));
     const badge = row.querySelector<HTMLElement>("[data-tool-badge]")!;
     badge.textContent = STATE_LABEL[status.state];
     badge.className = `atc-badge atc-badge-${status.state}`;
