@@ -1985,6 +1985,70 @@ async function main(): Promise<void> {
       onLog: toolsLog,
     });
   void checklist.restore();
+
+  // ---------- 弹出层交互：地图浮动 dock ----------
+  // 点 dock -> 对应分组以玻璃浮动面板弹出在卡内操作 -> 关闭回
+  // 地图；保存为 dock 直达动作。侧栏不再是唯一操作面。
+  const editorMain = document.querySelector("main")!;
+  const dock = document.createElement("nav");
+  dock.className = "ux-dock";
+  dock.dataset.testid = "editor-dock";
+  dock.setAttribute("aria-label", "编辑工具");
+  const DOCK_GROUPS: [string, string, string][] = [
+    ["layers", "layers", "图层"],
+    ["draw", "pen", "绘制"],
+    ["properties", "list", "属性"],
+    ["publish", "publish", "发布"],
+    ["plugins", "puzzle", "工具"],
+  ];
+  dock.innerHTML =
+    DOCK_GROUPS.map(([group, icon, label]) =>
+      `<button type="button" data-dock-group="${group}" aria-pressed="false">${uxIcon(icon)}${label}</button>`).join("") +
+    `<span class="ux-dock-sep"></span>` +
+    `<button type="button" data-dock="save">${uxIcon("save")}保存</button>` +
+    `<button type="button" data-dock="close" aria-pressed="false">${uxIcon("close")}收起</button>`;
+  editorMain.appendChild(dock);
+  const sidebarEl = $("sidebar");
+  const openGroupPopover = (group: string): void => {
+    sidebarEl.classList.add("popover-open", "open");
+    document.querySelectorAll<HTMLElement>("section.group")
+      .forEach((section) => {
+        const on = section.dataset.group === group ||
+          (group === "plugins" && section.dataset.group === "plugins");
+        if (on) section.classList.add("open");
+      });
+    const target = group === "plugins"
+      ? document.getElementById("tool-checklist")
+      : document.querySelector(`section.group[data-group="${group}"]`);
+    target?.scrollIntoView({ block: "start" });
+    dock.querySelectorAll<HTMLButtonElement>("[data-dock-group]")
+      .forEach((btn) => {
+        const on = btn.dataset.dockGroup === group;
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-pressed", String(on));
+      });
+    setStatus(`已弹出「${group}」面板，操作完点收起回地图`);
+  };
+  dock.querySelectorAll<HTMLButtonElement>("[data-dock-group]")
+    .forEach((btn) => btn.addEventListener("click", () =>
+      openGroupPopover(btn.dataset.dockGroup!)));
+  dock.querySelector("[data-dock='save']")!
+    .addEventListener("click", () => {
+      ($("btn-save-features") as HTMLButtonElement).click();
+    });
+  dock.querySelector("[data-dock='close']")!
+    .addEventListener("click", () => {
+      sidebarEl.classList.remove("popover-open", "open");
+      dock.querySelectorAll("[data-dock-group]").forEach((btn) => {
+        btn.classList.remove("active");
+        btn.setAttribute("aria-pressed", "false");
+      });
+      setStatus("面板已收起，点底部工具可再次弹出");
+    });
+  $("btn-sidebar-close").addEventListener("click", () =>
+    sidebarEl.classList.remove("popover-open"));
+
+
   $("btn-fly-huangshan").addEventListener("click", () => {
     atlas.map.flyTo({ center: [118.169, 30.107], zoom: 12.5, duration: 1200 });
     closeDrawerOnMobile();

@@ -358,6 +358,139 @@ async function main(): Promise<void> {
   // 刷新恢复上次勾选（逐个激活，失败行内明示）
   void checklist.restore();
 
+
+  // ---------- 弹出层交互：地图浮动 dock + 玻璃卡片 ----------
+  // 点 dock 工具 -> 弹出对应卡片在卡内操作 -> 关闭回地图；
+  // 侧栏退为可收起的次要入口（清单勾选与 dock 双向同步）。
+  const mainEl = document.querySelector("main")!;
+  mainEl.style.position = "relative";
+  const dock = document.createElement("nav");
+  dock.className = "ux-dock";
+  dock.dataset.testid = "map-dock";
+  dock.setAttribute("aria-label", "地图工具");
+  const DOCK_TOOLS: [string, string, string][] = [
+    ["poi-search", "map-pin-search", "找地点"],
+    ["circle-search", "circle-dashed", "画圈"],
+    ["route-card", "route", "路线"],
+    ["deckgl-viz", "chart-bar", "热力柱"],
+    ["h3-hex", "hexagon", "六边形"],
+    ["daynight", "sun-moon", "昼夜"],
+  ];
+  dock.innerHTML =
+    DOCK_TOOLS.map(([id, icon, label]) =>
+      `<button type="button" data-dock-tool="${id}" aria-pressed="false">${uxIcon(icon)}${label}</button>`).join("") +
+    `<span class="ux-dock-sep"></span>` +
+    `<button type="button" data-dock="layers" aria-pressed="false">${uxIcon("layers")}图层</button>` +
+    `<button type="button" data-dock="scene" aria-pressed="false">${uxIcon("building")}曼哈顿</button>` +
+    `<button type="button" data-dock="sidebar" aria-pressed="true">${uxIcon("menu")}侧栏</button>`;
+  mainEl.appendChild(dock);
+  const syncDock = (): void => {
+    dock.querySelectorAll<HTMLButtonElement>("[data-dock-tool]")
+      .forEach((btn) => {
+        const on = atlas.tools.isEnabled(btn.dataset.dockTool!);
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-pressed", String(on));
+      });
+  };
+  dock.querySelectorAll<HTMLButtonElement>("[data-dock-tool]")
+    .forEach((btn) => btn.addEventListener("click", () => {
+      const id = btn.dataset.dockTool!;
+      if (atlas.tools.isEnabled(id)) atlas.tools.disable(id);
+      else void atlas.tools.enable(id, toolOptions[id] ?? {});
+    }));
+  atlas.on("tool:state", () => syncDock());
+  // 玻璃卡片关闭键：关闭即停用对应工具回地图
+  const decorateCards = (): void => {
+    document.querySelectorAll<HTMLElement>(".ux-glass[data-atlas-tool]")
+      .forEach((card) => {
+        if (card.querySelector(":scope > .ux-card-close")) return;
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "ux-card-close";
+        close.dataset.testid = "card-close";
+        close.title = "关闭卡片";
+        close.setAttribute("aria-label", "关闭卡片");
+        close.innerHTML = uxIcon("close", 20);
+        close.addEventListener("click", () =>
+          atlas.tools.disable(card.dataset.atlasTool!));
+        card.appendChild(close);
+      });
+  };
+  new MutationObserver(() => decorateCards())
+    .observe(document.getElementById("map")!,
+      { childList: true, subtree: true });
+  // 图层开关弹出卡
+  const layerCard = document.createElement("div");
+  layerCard.className = "ux-glass ux-popup-card";
+  layerCard.dataset.testid = "layer-popup";
+  layerCard.hidden = true;
+  layerCard.innerHTML =
+    `<h3>${uxIcon("layers", 20)}图层开关</h3>` +
+    [["atlas-area-fill", "核心区填充"], ["atlas-area-line", "核心区边界"],
+     ["atlas-path-line", "陆家嘴环路"]].map(([id, label]) =>
+      `<label class="ux-switch-row"><input type="checkbox" data-layer-toggle="${id}" checked>${label}</label>`).join("") +
+    `<p class="ux-glass-note">下一步：勾选/取消即时显隐，关闭卡片回地图。</p>` +
+    `<button type="button" data-testid="layer-popup-close">${uxIcon("close")}关闭</button>`;
+  mainEl.appendChild(layerCard);
+  layerCard.querySelectorAll<HTMLInputElement>("[data-layer-toggle]")
+    .forEach((input) => input.addEventListener("change", () => {
+      const id = input.dataset.layerToggle!;
+      if (atlas.map.getLayer(id)) {
+        atlas.map.setLayoutProperty(id, "visibility",
+          input.checked ? "visible" : "none");
+      }
+    }));
+  const layerBtn = dock.querySelector<HTMLButtonElement>(
+    "[data-dock='layers']")!;
+  const toggleLayerCard = (show?: boolean): void => {
+    layerCard.hidden = show === undefined ? !layerCard.hidden : !show;
+    layerBtn.classList.toggle("active", !layerCard.hidden);
+    layerBtn.setAttribute("aria-pressed", String(!layerCard.hidden));
+  };
+  layerBtn.addEventListener("click", () => toggleLayerCard());
+  layerCard.querySelector("[data-testid='layer-popup-close']")!
+    .addEventListener("click", () => toggleLayerCard(false));
+  // 场景与侧栏
+  dock.querySelector("[data-dock='scene']")!
+    .addEventListener("click", () => {
+      document.getElementById("btn-scene-manhattan")?.click();
+    });
+  const asideEl = document.querySelector("aside")!;
+  const sidebarBtn = dock.querySelector<HTMLButtonElement>(
+    "[data-dock='sidebar']")!;
+  sidebarBtn.addEventListener("click", () => {
+    const hidden = asideEl.style.display === "none";
+    asideEl.style.display = hidden ? "" : "none";
+    sidebarBtn.classList.toggle("active", hidden);
+    sidebarBtn.setAttribute("aria-pressed", String(hidden));
+    atlas.map.resize();
+  });
+  // 点选详情弹出卡（随上下文出现，可关闭，下一步引导）
+  const detailCard = document.createElement("div");
+  detailCard.className = "ux-glass ux-popup-card";
+  detailCard.dataset.testid = "detail-popup";
+  detailCard.hidden = true;
+  mainEl.appendChild(detailCard);
+  atlas.on("feature:click", ({ features }) => {
+    if (!features.length) { detailCard.hidden = true; return; }
+    const f = features[0];
+    detailCard.innerHTML =
+      `<h3>${uxIcon("point", 20)}${escapeHtml(f.label ?? f.id)}</h3>` +
+      `<p class="ux-glass-note">类型：${escapeHtml(f.type)}。下一步：点底部「路线」规划到这里，或去编辑器自己画。</p>` +
+      `<button type="button" data-testid="detail-route">${uxIcon("route")}规划路线</button> ` +
+      `<button type="button" data-testid="detail-close">${uxIcon("close")}关闭</button>`;
+    detailCard.hidden = false;
+    detailCard.querySelector("[data-testid='detail-close']")!
+      .addEventListener("click", () => { detailCard.hidden = true; });
+    detailCard.querySelector("[data-testid='detail-route']")!
+      .addEventListener("click", () => {
+        detailCard.hidden = true;
+        if (!atlas.tools.isEnabled("route-card")) {
+          void atlas.tools.enable("route-card", toolOptions["route-card"] ?? {});
+        }
+      });
+  });
+
   // 下一步引导条：随工具勾选与二维/三维状态实时变化
   const nextbar = document.getElementById("nextbar")!;
   const updateNextBar = (): void => {

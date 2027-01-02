@@ -230,6 +230,41 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
   .style-switcher-container{animation:none}
   .ux-glass button{transition:none}
   .ux-glass button:hover{transform:none}}
+
+/* 弹出层交互范式：地图底部浮动 dock（shadcn toolbar 分组/分隔线）
+   点工具弹出玻璃卡片在卡内操作，关闭回地图；侧栏退为可收起的
+   次要入口。移动端 dock 横滚、卡片近全宽底部抽屉式。 */
+.ux-dock{position:absolute;left:50%;transform:translateX(-50%);
+  bottom:14px;z-index:6;display:flex;align-items:center;gap:2px;
+  max-width:calc(100% - 16px);overflow-x:auto;padding:5px;
+  border-radius:999px;background:var(--ux-glass-bg);
+  border:1px solid var(--ux-glass-border);box-shadow:var(--ux-glass-shadow);
+  backdrop-filter:blur(14px) saturate(1.4);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  animation:ux-glass-in .28s cubic-bezier(.22,.9,.3,1)}
+.ux-dock button{min-height:44px;padding:7px 13px;border:0;border-radius:999px;
+  background:transparent;color:var(--ux-glass-ink);cursor:pointer;
+  font-size:var(--ux-fs-body);display:inline-flex;align-items:center;gap:5px;
+  white-space:nowrap;transition:background .18s}
+.ux-dock button:hover{background:rgba(37,99,235,.12)}
+.ux-dock button.active,.ux-dock button[aria-pressed="true"]{
+  background:var(--ux-accent);color:var(--ux-on-accent)}
+.ux-dock button:focus-visible{outline:2px solid var(--ux-accent);outline-offset:1px}
+.ux-dock .ux-dock-sep{width:1px;align-self:stretch;margin:5px 3px;
+  background:var(--ux-glass-border);flex:none}
+.ux-card-close{position:absolute;top:6px;right:6px;width:40px;height:40px;
+  min-height:40px!important;padding:0!important;border-radius:999px!important;
+  display:inline-flex;align-items:center;justify-content:center}
+.ux-glass{position:relative}
+.ux-popup-card{position:absolute;z-index:6;left:12px;bottom:74px;
+  animation:ux-glass-in .28s cubic-bezier(.22,.9,.3,1)}
+@media (max-width:760px){
+  .ux-dock{bottom:8px;left:8px;right:8px;transform:none}
+  .ux-popup-card{left:8px;right:8px;bottom:66px;max-width:none}
+  .maplibregl-ctrl-top-left .ux-glass,.maplibregl-ctrl-top-right .ux-glass{
+    max-width:calc(100vw - 70px)}}
+@media (prefers-reduced-motion:reduce){
+  .ux-dock,.ux-popup-card{animation:none}.ux-dock button{transition:none}}
 `;
 
 /**
