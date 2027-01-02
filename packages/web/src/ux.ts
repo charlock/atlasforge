@@ -304,6 +304,8 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
   justify-content:center;width:40px;height:40px;min-width:40px;
   min-height:40px;padding:0!important;flex:none}
 .ux-icon-btn .ux-icon{margin-right:0}
+.maplibregl-ctrl-group button.ux-icon-btn{width:40px;height:40px;
+  min-width:40px;min-height:40px;padding:0}
 .ux-icon-btn .ux-tip{position:absolute;left:50%;top:calc(100% + 8px);
   transform:translate(-50%,-4px);padding:4px 9px;border-radius:8px;
   background:rgba(17,24,39,.92);color:#fff;font-size:var(--ux-fs-note);
