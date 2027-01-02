@@ -35,7 +35,8 @@ function seededPoints(count: number): Pt[] {
 export default function createDeckglVizTool(ctx: ToolContext): ToolHandle {
   const points = (ctx.options.points as Pt[] | undefined) ??
     seededPoints(Number(ctx.options.pointCount ?? 12000));
-  const state = { columns: true, arcs: true, scatter: false };
+  const state = { columns: true, arcs: true, scatter: false,
+    ...(ctx.options.initialLayers as object | undefined) };
   const arcs = DEMO_POIS.slice(0, 7).map((p, i) => ({
     source: p.position,
     target: DEMO_POIS[(i + 3) % 8].position,
@@ -51,8 +52,8 @@ export default function createDeckglVizTool(ctx: ToolContext): ToolHandle {
         getPosition: (d) => d.position,
         getElevationWeight: (d) => d.weight,
         getColorWeight: (d) => d.weight,
-        radius: 90,
-        elevationScale: 6,
+        radius: 70,
+        elevationScale: 0.35,
         extruded: true,
         coverage: 0.85,
         colorRange: [

@@ -592,6 +592,15 @@ async function main(): Promise<void> {
         const roads = roadsRes.ok ? await roadsRes.json() : null;
         const manifest = manifestRes.ok ? await manifestRes.json() : {};
         removeManhattanLayers();
+        // 曼哈顿无本站矢量底图覆盖：切空白底（建筑/道路/地点为
+        // 真实数据叠加），避免请求覆盖外瓦片失败；昼夜滑杆在
+        // 浅/深空白底之间切换。
+        atlas.map.setStyle("./manhattan/style-light.json");
+        await new Promise<void>((resolve) => {
+          const done = () => resolve();
+          atlas.map.once("styledata", done);
+          setTimeout(done, 3000);
+        });
         if (roads) {
           atlas.map.addSource("mh-roads", { type: "geojson", data: roads });
           atlas.map.addLayer({
@@ -640,8 +649,8 @@ async function main(): Promise<void> {
         sceneNote.textContent =
           `当前：曼哈顿中城（Overture Maps ${manifest.release ?? ""}，` +
           `${manifest.buildings ?? "?"} 栋建筑、${pois.length} 个地点，` +
-          `本站同源供给）。已自动打开找地点、画圈、路线、热力柱、` +
-          `六边形与昼夜工具，可在清单里逐个关闭。`;
+          `本站同源供给）。已自动打开找地点、路线、热力柱、` +
+          `昼夜工具；画圈与六边形点底部 dock 打开，清单里可逐个关闭。`;
         log(sceneNote.textContent);
         const points = pois.map((poi) => ({ position: poi.position }));
         const dataNote = "Overture Maps 真实地点";
@@ -653,7 +662,7 @@ async function main(): Promise<void> {
             if (!roads) throw new Error("曼哈顿路网数据缺失");
             const network = await atlas.getClient().createRoadNetwork({
               name: `曼哈顿演示路网-${new Date().toISOString().slice(0, 19)}`,
-              source: "Overture Maps transportation segment（中城曼哈顿）",
+              source: "OpenStreetMap 道路（中城曼哈顿，ODbL）",
               geojson: roads,
             });
             manhattanRoadNetworkId = network.id;
@@ -672,14 +681,17 @@ async function main(): Promise<void> {
           "poi-search": { pois, dataNote: "Overture Maps 真实地点（中城曼哈顿）" },
           "circle-search": { pois },
           "route-card": { pois, planRoute: planner },
-          "deckgl-viz": { points, dataNote },
+          "deckgl-viz": { points, dataNote, initialLayers: { columns: true, arcs: false, scatter: false } },
           "h3-hex": { points, dataNote, resolution: 10 },
           daynight: {
-            lightStyle: "/basemap/style.json",
-            darkStyle: "/basemap/style-dark.json",
+            lightStyle: "./manhattan/style-light.json",
+            darkStyle: "./manhattan/style-dark.json",
           },
         };
-        for (const id of MANHATTAN_TOOLS) {
+        // 默认打开找地点/路线/热力柱/昼夜（视频式构图），画圈与
+        // 六边形在底部 dock 一点即开，避免卡片叠满屏。
+        for (const id of ["poi-search", "route-card", "deckgl-viz",
+          "daynight"]) {
           atlas.tools.disable(id);
           await atlas.tools.enable(id, optionsByTool[id]);
         }
@@ -699,6 +711,10 @@ async function main(): Promise<void> {
     for (const id of MANHATTAN_TOOLS) atlas.tools.disable(id);
     removeManhattanLayers();
     delete document.documentElement.dataset.uxTheme;
+    atlas.map.setStyle("/basemap/style.json");
+    atlas.map.once("styledata", () => {
+      try { atlas.addScene(demoScene); } catch { /* 已存在则忽略 */ }
+    });
     atlas.map.flyTo({
       center: demoScene.camera!.center, zoom: demoScene.camera!.zoom,
       pitch: 0, bearing: 0, duration: 1400,

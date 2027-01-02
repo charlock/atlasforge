@@ -34,14 +34,19 @@ export default function createRouteCardTool(ctx: ToolContext): ToolHandle {
   let mode = "drive";
   const card = mountGlassCard(ctx, "route-card", "top-right", "route-card");
   card.el.style.width = "300px";
-  const options = (selected: string) => pois.map((p) =>
-    `<option value="${p.id}" ${p.id === selected ? "selected" : ""}>${escapeHtml(p.name)}</option>`).join("");
+  const options = (selected: string, fallbackIndex: number) => {
+    const fallback = pois[Math.min(fallbackIndex, pois.length - 1)];
+    const chosen = pois.some((p) => p.id === selected)
+      ? selected : fallback?.id;
+    return pois.map((p) =>
+      `<option value="${p.id}" ${p.id === chosen ? "selected" : ""}>${escapeHtml(p.name)}</option>`).join("");
+  };
   card.el.innerHTML =
     glassTitle("route", "路线与时长") +
     `<label class="ux-glass-note">起点</label>` +
-    `<select data-testid="route-from" style="width:100%;min-height:40px;border-radius:10px">${options("pearl")}</select>` +
+    `<select data-testid="route-from" style="width:100%;min-height:40px;border-radius:10px">${options("pearl", 0)}</select>` +
     `<label class="ux-glass-note">终点</label>` +
-    `<select data-testid="route-to" style="width:100%;min-height:40px;border-radius:10px">${options("tower")}</select>` +
+    `<select data-testid="route-to" style="width:100%;min-height:40px;border-radius:10px">${options("tower", 10)}</select>` +
     `<div class="ux-chip-row" data-testid="route-modes">` +
     MODES.map((m) =>
       `<button type="button" class="ux-chip ${m.id === mode ? "active" : ""}" data-mode="${m.id}" aria-pressed="${m.id === mode}">${uxIcon(m.icon)}${m.label}</button>`).join("") +
