@@ -57,3 +57,20 @@ test("演示页下一步：勾工具→切三维→飞黄山", () => {
   assert.equal(demoNextStep({ enabledTools: 0, viewMode: "3d" }).id,
     "terrain");
 });
+
+test("浮动控件图标：映射齐全且 CSS 清第三方背景图", async () => {
+  const { decorateMapControls, observeMapControls } =
+    await import("../dist/ux.js");
+  assert.equal(typeof decorateMapControls, "function");
+  assert.equal(typeof observeMapControls, "function");
+  for (const name of ["zoom-in", "zoom-out", "current-location",
+    "maximize", "minimize", "shape", "skip-back", "skip-forward",
+    "sun", "moon", "eraser", "arrows-horizontal", "rotate",
+    "ruler-measure", "north-star"]) {
+    assert.ok(UX_ICON_PATHS[name], name);
+  }
+  assert.match(ATLAS_UX_CSS, /\.maplibregl-ctrl-group button/);
+  assert.match(ATLAS_UX_CSS, /background-image:none!important/);
+  assert.match(ATLAS_UX_CSS, /compare-swiper-vertical/);
+  assert.match(ATLAS_UX_CSS, /style-switcher-item\.selected::after/);
+});

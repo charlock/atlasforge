@@ -12,6 +12,7 @@
  *   统一 API（ToolHandle.api），替换实现不改调用方。
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { decorateMapControls } from "../ux.js";
 
 export interface ToolManifest {
   /** 稳定 id，如 "compare" / "measures"。 */
@@ -153,7 +154,8 @@ export class ToolRegistry {
     this.notify(id);
     try {
       const factory = await entry.definition.load();
-      const handle = await factory(this.makeContext(id, options));
+      const ctx = this.makeContext(id, options);
+      const handle = await factory(ctx);
       if (generation !== entry.generation || !this.entries.has(id)) {
         // 加载期间被停用/卸载：清理刚建的句柄，不留残留
         try { handle.dispose(); } catch { /* 清理失败不掩盖状态 */ }
@@ -161,6 +163,10 @@ export class ToolRegistry {
       }
       entry.handle = handle;
       entry.state = "enabled";
+      // 插件弹出的浮动控件按钮图标统一 Tabler（幂等）
+      try {
+        decorateMapControls(ctx.container);
+      } catch { /* 装饰失败不影响工具本身 */ }
     } catch (error) {
       if (generation === entry.generation) {
         entry.state = "error";

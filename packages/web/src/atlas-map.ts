@@ -104,6 +104,7 @@ import {
 } from "./cesium-terrain.js";
 import type { CesiumBasemapState } from "./cesium-basemap.js";
 import { BUILTIN_TOOLS, ToolRegistry } from "./tools/index.js";
+import { observeMapControls } from "./ux.js";
 import type { ToolContext } from "./tools/registry.js";
 import {
   aggregateRenderLayerIds,
@@ -363,6 +364,7 @@ export class AtlasMap {
   private readyPromise: Promise<DegradationState>;
   private resolveReady!: (state: DegradationState) => void;
   private destroyed = false;
+  private stopCtrlIcons: (() => void) | null = null;
 
   constructor(options: AtlasMapOptions) {
     this.options = options;
@@ -424,6 +426,9 @@ export class AtlasMap {
     });
     this.map.addControl(new maplibregl.NavigationControl(), "top-right");
     this.map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+    // 浮动控件图标统一 Tabler：观察 body 以覆盖插件异步控件与
+    // 导出弹窗（挂 body）；装饰幂等，销毁时断开
+    this.stopCtrlIcons = observeMapControls(document.body);
 
     // 交互工具插件：只注册定义（零加载），按配置自动启用者才拉 chunk
     this.tools = new ToolRegistry(
@@ -733,6 +738,8 @@ export class AtlasMap {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.stopCtrlIcons?.();
+    this.stopCtrlIcons = null;
     this.tools.disableAll();
     this.clearBoxEl();
     this.stopAllStreams();

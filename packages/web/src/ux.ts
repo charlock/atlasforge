@@ -90,6 +90,75 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
   outline:2px solid var(--ux-accent);outline-offset:1px}
 .atc-row[aria-pressed="true"]{border-color:var(--ux-accent);
   background:var(--ux-accent-soft)}
+
+/* 浮动控件（.maplibregl-ctrl）统一 shadcn toolbar 风格：原生
+   缩放/罗盘/定位/全屏与 12 插件弹出的控件组同一套边框圆角、
+   分隔线、ghost 按钮、按下态与 focus 环；按钮图标由
+   decorateMapControls() 全部换成 Tabler outline SVG，第三方
+   自带背景图/图标字体在此清零，零境外请求。 */
+.maplibregl-ctrl-group{
+  border:1px solid var(--ux-border);border-radius:var(--ux-radius);
+  background:var(--ux-surface);box-shadow:0 1px 2px rgba(16,24,40,.08);
+  overflow:hidden}
+.maplibregl-ctrl-group button{
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  min-width:36px;min-height:36px;padding:4px 6px;
+  border:0;background:transparent;color:var(--ux-ink);cursor:pointer;
+  font-size:var(--ux-fs-note)}
+.maplibregl-ctrl-group button+button{
+  border-top:1px solid var(--ux-border-soft)}
+.maplibregl-ctrl-group button:hover{background:var(--ux-surface-hover)}
+.maplibregl-ctrl-group button:focus-visible{
+  outline:2px solid var(--ux-accent);outline-offset:-2px}
+.maplibregl-ctrl-group button.active,
+.maplibregl-ctrl-group button[aria-pressed="true"]{
+  background:var(--ux-accent);color:var(--ux-on-accent)}
+.maplibregl-ctrl-group button:disabled{opacity:.45;cursor:not-allowed}
+.maplibregl-ctrl button .maplibregl-ctrl-icon{
+  background-image:none!important;display:inline-flex;
+  align-items:center;justify-content:center;width:auto;height:auto}
+.maplibregl-ctrl button .ux-icon{margin-right:0}
+.maplibregl-ctrl-scale{
+  border:1px solid var(--ux-border);border-top:0;
+  border-radius:0 0 var(--ux-radius-sm) var(--ux-radius-sm);
+  background:rgba(255,255,255,.85);color:var(--ux-ink);
+  font-size:var(--ux-fs-badge);padding:1px 5px}
+.maplibregl-ctrl-attrib{
+  border-radius:var(--ux-radius-sm);background:rgba(255,255,255,.85);
+  color:var(--ux-muted);font-size:var(--ux-fs-badge)}
+.maplibregl-ctrl-attrib-button{background-image:none!important;
+  display:inline-flex;align-items:center;justify-content:center;
+  color:var(--ux-muted);cursor:pointer}
+.maplibregl-ctrl-attrib-button:focus-visible{
+  outline:2px solid var(--ux-accent);outline-offset:1px}
+/* 对比滑杆手柄：清第三方背景图，Tabler 图标居中 */
+.maplibregl-compare .compare-swiper-vertical,
+.maplibregl-compare .compare-swiper-horizontal{
+  background-image:none!important;background-color:var(--ux-accent);
+  display:flex;align-items:center;justify-content:center;color:#fff;
+  width:44px;height:44px;left:-22px;margin:-22px 1px 0;
+  border:2px solid #fff;box-shadow:0 1px 4px rgba(16,24,40,.35)}
+.maplibregl-compare .compare-swiper-horizontal{left:50%}
+/* 样式切换条目：选中态用边框/底色，不用字符对勾 */
+.style-switcher-item{border-radius:var(--ux-radius-sm)!important}
+.style-switcher-item.selected{
+  border-color:var(--ux-accent)!important;background:var(--ux-accent-soft)}
+.style-switcher-item.selected::after{display:none!important}
+.style-switcher-item:focus-visible{
+  outline:2px solid var(--ux-accent);outline-offset:1px}
+/* 导出弹窗图标按钮与图例关闭/折叠：同令牌 */
+.gl-export-dialog button:focus-visible,
+.maplibregl-legend-close-button:focus-visible,
+.maplibregl-legend-group-collapse:focus-visible{
+  outline:2px solid var(--ux-accent);outline-offset:1px}
+.gl-export-icon{display:inline-flex;align-items:center;
+  justify-content:center;color:var(--ux-ink)}
+.maplibregl-legend-close-button,.maplibregl-legend-group-collapse{
+  display:inline-flex;align-items:center;justify-content:center;
+  background-image:none!important;color:var(--ux-ink);cursor:pointer}
+.maplibregl-footprint-handle{
+  display:flex;align-items:center;justify-content:center;
+  color:var(--ux-accent)}
 `;
 
 /**
@@ -149,6 +218,34 @@ export const UX_ICON_PATHS: Record<string, string> = {
   list: '<path d="M9 6l11 0" /><path d="M9 12l11 0" /><path d="M9 18l11 0" /><path d="M5 6l0 .01" /><path d="M5 12l0 .01" /><path d="M5 18l0 .01" />', // tabler:list
   columns: '<path d="M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-16" /><path d="M12 3v18" />', // tabler:columns-2
   pause: '<path d="M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12" /><path d="M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12" />', // tabler:player-pause
+  "zoom-in": '<path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M7 10l6 0" /><path d="M10 7l0 6" /><path d="M21 21l-6 -6" />', // tabler:zoom-in
+  "zoom-out": '<path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M7 10l6 0" /><path d="M21 21l-6 -6" />', // tabler:zoom-out
+  "current-location": '<path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" /><path d="M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0" /><path d="M12 2l0 2" /><path d="M12 20l0 2" /><path d="M20 12l2 0" /><path d="M2 12l2 0" />', // tabler:current-location
+  maximize: '<path d="M4 8v-2a2 2 0 0 1 2 -2h2" /><path d="M4 16v2a2 2 0 0 0 2 2h2" /><path d="M16 4h2a2 2 0 0 1 2 2v2" /><path d="M16 20h2a2 2 0 0 0 2 -2v-2" />', // tabler:maximize
+  minimize: '<path d="M15 19v-2a2 2 0 0 1 2 -2h2" /><path d="M15 5v2a2 2 0 0 0 2 2h2" /><path d="M5 15h2a2 2 0 0 1 2 2v2" /><path d="M5 9h2a2 2 0 0 0 2 -2v-2" />', // tabler:minimize
+  shape: '<path d="M3 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M17 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M3 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M17 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M5 7l0 10" /><path d="M7 5l10 0" /><path d="M7 19l10 0" /><path d="M19 7l0 10" />', // tabler:shape
+  "skip-back": '<path d="M20 5v14l-12 -7l12 -7" /><path d="M4 5l0 14" />', // tabler:player-skip-back
+  "skip-forward": '<path d="M4 5v14l12 -7l-12 -7" /><path d="M20 5l0 14" />', // tabler:player-skip-forward
+  sun: '<path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" /><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7" />', // tabler:sun
+  moon: '<path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008" />', // tabler:moon
+  eraser: '<path d="M19 20h-10.5l-4.21 -4.3a1 1 0 0 1 0 -1.41l10 -10a1 1 0 0 1 1.41 0l5 5a1 1 0 0 1 0 1.41l-9.2 9.3" /><path d="M18 13.3l-6.3 -6.3" />', // tabler:eraser
+  "arrows-horizontal": '<path d="M7 8l-4 4l4 4" /><path d="M17 8l4 4l-4 4" /><path d="M3 12l18 0" />', // tabler:arrows-horizontal
+  rotate: '<path d="M4.05 11a8 8 0 1 1 .5 4m-.5 5v-5h5" />', // tabler:rotate-clockwise
+  crop: '<path d="M8 5v10a1 1 0 0 0 1 1h10" /><path d="M5 8h10a1 1 0 0 1 1 1v10" />', // tabler:crop
+  file: '<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />', // tabler:file
+  "autofit-width": '<path d="M4 12v-6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v6" /><path d="M10 18h-7" /><path d="M21 18h-7" /><path d="M6 15l-3 3l3 3" /><path d="M18 15l3 3l-3 3" />', // tabler:arrow-autofit-width
+  "autofit-height": '<path d="M12 20h-6a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h6" /><path d="M18 14v7" /><path d="M18 3v7" /><path d="M15 18l3 3l3 -3" /><path d="M15 6l3 -3l3 3" />', // tabler:arrow-autofit-height
+  rectangle: '<path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" />', // tabler:rectangle
+  "rectangle-vertical": '<path d="M5 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -14" />', // tabler:rectangle-vertical
+  vector: '<path d="M3 4a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -2" /><path d="M17 4a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -2" /><path d="M17 18a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -2" /><path d="M3 18a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -2" /><path d="M5 7l0 10" /><path d="M19 7l0 10" /><path d="M7 5l10 0" /><path d="M7 19l10 0" />', // tabler:vector
+  typography: '<path d="M4 20l3 0" /><path d="M14 20l7 0" /><path d="M6.9 15l6.9 0" /><path d="M10.2 6.3l5.8 13.7" /><path d="M5 20l6 -16l2 0l7 16" />', // tabler:typography
+  palette: '<path d="M12 21a9 9 0 0 1 0 -18c4.97 0 9 3.582 9 8c0 1.06 -.474 2.078 -1.318 2.828c-.844 .75 -1.989 1.172 -3.182 1.172h-2.5a2 2 0 0 0 -1 3.75a1.3 1.3 0 0 1 -1 2.25" /><path d="M7.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /><path d="M11.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /><path d="M15.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />', // tabler:palette
+  resize: '<path d="M4 11v8a1 1 0 0 0 1 1h8m-9 -14v-1a1 1 0 0 1 1 -1h1m5 0h2m5 0h1a1 1 0 0 1 1 1v1m0 5v2m0 5v1a1 1 0 0 1 -1 1h-1" /><path d="M4 12h7a1 1 0 0 1 1 1v7" />', // tabler:resize
+  copyright: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M14 9.75a3.016 3.016 0 0 0 -4.163 .173a2.993 2.993 0 0 0 0 4.154a3.016 3.016 0 0 0 4.163 .173" />', // tabler:copyright
+  "file-text": '<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M9 9l1 0" /><path d="M9 13l6 0" /><path d="M9 17l6 0" />', // tabler:file-text
+  "file-upload": '<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M12 11v6" /><path d="M9.5 13.5l2.5 -2.5l2.5 2.5" />', // tabler:file-upload
+  "ruler-measure": '<path d="M19.875 12c.621 0 1.125 .512 1.125 1.143v5.714c0 .631 -.504 1.143 -1.125 1.143h-15.875a1 1 0 0 1 -1 -1v-5.857c0 -.631 .504 -1.143 1.125 -1.143h15.75" /><path d="M9 12v2" /><path d="M6 12v3" /><path d="M12 12v3" /><path d="M18 12v3" /><path d="M15 12v2" /><path d="M3 3v4" /><path d="M3 5h18" /><path d="M21 3v4" />', // tabler:ruler-measure
+  "north-star": '<path d="M3 12h18" /><path d="M12 21v-18" /><path d="M7.5 7.5l9 9" /><path d="M7.5 16.5l9 -9" />', // tabler:north-star
 };
 
 /** 生成一个统一风格图标（size 只用 16/20 两档）。 */
@@ -171,6 +268,204 @@ export function hydrateUxIcons(root: ParentNode = document): void {
     el.insertAdjacentHTML("afterbegin", uxIcon(el.dataset.icon!, size));
     el.dataset.iconDone = "1";
   });
+}
+
+// ---------- 浮动控件图标统一（Tabler） ----------
+
+/** 原生/第三方控件按钮类名 → Tabler 图标名。 */
+const CTRL_CLASS_ICONS: [string, string][] = [
+  [".maplibregl-ctrl-zoom-in", "zoom-in"],
+  [".maplibregl-ctrl-zoom-out", "zoom-out"],
+  [".maplibregl-ctrl-compass", "compass"],
+  [".maplibregl-ctrl-geolocate", "current-location"],
+  [".maplibregl-ctrl-fullscreen", "maximize"],
+  [".maplibregl-ctrl-shrink", "minimize"],
+  [".maplibregl-ctrl-globe", "map"],
+  [".maplibregl-ctrl-terrain", "mountain"],
+  [".maplibregl-ctrl-attrib-button", "info"],
+  [".gl-export-control", "download"],
+  [".maplibregl-legend-switcher", "list"],
+  [".maplibregl-legend-close-button", "close"],
+  [".maplibregl-legend-group-collapse", "chevron-down"],
+  [".maplibregl-legend-style-button", "pen"],
+];
+
+/** 按按钮 title 识别（测量三键、导出弹窗缩放等无稳定类名者）。 */
+const CTRL_TITLE_ICONS: [RegExp, string][] = [
+  [/距离测量|length/i, "ruler-measure"],
+  [/面积测量|area/i, "shape"],
+  [/清除测量|clear.*measure/i, "eraser"],
+  [/^放大$|zoom in/i, "zoom-in"],
+  [/^缩小$|zoom out/i, "zoom-out"],
+  [/重置|reset/i, "refresh"],
+  [/^关闭$|close/i, "close"],
+];
+
+/** 导出弹窗字段图标（gl-export-icon--*）→ Tabler。 */
+const EXPORT_ICON_MAP: Record<string, string> = {
+  title: "download", close: "close", zoomOut: "zoom-out",
+  zoomIn: "zoom-in", adjustArea: "crop", pageSize: "file",
+  customWidth: "autofit-width", customHeight: "autofit-height",
+  landscape: "rectangle", portrait: "rectangle-vertical",
+  format: "image", vector: "vector", vectorLabels: "typography",
+  dpi: "gauge", scalebar: "ruler", northIcon: "compass",
+  northIconSymbol: "north-star", chooseSvgFile: "file-upload",
+  northIconColor: "palette", northIconSize: "resize",
+  attribution: "copyright", fileName: "file-text", save: "save",
+};
+
+/** 绘制工具栏模式 → Tabler（map 分类优先）。 */
+const DRAW_MODE_ICONS: Record<string, string> = {
+  select: "cursor", point: "point", linestring: "line",
+  polygon: "polygon", undo: "undo", redo: "redo", clear: "eraser",
+};
+
+/** 时间轴按钮内嵌 img 的 svg title → Tabler。 */
+const TEMPORAL_ICONS: Record<string, [string, string]> = {
+  reload: ["refresh", "重新播放"],
+  "skip-backward": ["skip-back", "上一帧"],
+  pause: ["pause", "暂停"],
+  play: ["play", "播放"],
+  "skip-forward": ["skip-forward", "下一帧"],
+};
+
+function setButtonIcon(btn: HTMLElement, icon: string): void {
+  if (btn.dataset.uxCtrlIcon === icon &&
+      btn.querySelector(":scope > .ux-icon, :scope > .maplibregl-ctrl-icon > .ux-icon")) {
+    return;
+  }
+  btn.dataset.uxCtrlIcon = icon;
+  // 罗盘的旋转 transform 在 span.maplibregl-ctrl-icon 上，保留 span
+  const span = btn.querySelector<HTMLElement>(
+    ":scope > .maplibregl-ctrl-icon");
+  if (span) {
+    span.innerHTML = uxIcon(icon, 20);
+    return;
+  }
+  // 保留按钮文字标签（绘制/清除等），只换掉旧 svg/img 图标
+  btn.querySelectorAll(":scope > svg, :scope > img").forEach((n) => n.remove());
+  btn.insertAdjacentHTML("afterbegin", uxIcon(icon, 20));
+}
+
+/**
+ * 把地图浮动控件（原生 + 12 插件弹出控件 + 导出弹窗）的按钮图标
+ * 全部换成 Tabler outline SVG。幂等，可重复调用；配合
+ * observeMapControls() 覆盖异步弹出的控件/弹窗。功能、文字标签
+ * 与按下态（active/aria-pressed）不触碰。
+ */
+export function decorateMapControls(root: ParentNode = document): void {
+  for (const [selector, icon] of CTRL_CLASS_ICONS) {
+    root.querySelectorAll<HTMLElement>(selector).forEach((btn) =>
+      setButtonIcon(btn, icon));
+  }
+  // 测量/导出弹窗等按 title 识别的图标按钮（无文字或仅图标）
+  root.querySelectorAll<HTMLElement>(
+    ".maplibregl-measures button, .gl-export-zoom__button, " +
+    ".gl-export-dialog__close",
+  ).forEach((btn) => {
+    const hit = CTRL_TITLE_ICONS.find(([re]) => re.test(btn.title));
+    if (hit) setButtonIcon(btn, hit[1]);
+  });
+  // 导出弹窗字段图标与指北针选项
+  root.querySelectorAll<HTMLElement>("[class*='gl-export-icon--']")
+    .forEach((el) => {
+      const name = [...el.classList]
+        .find((c) => c.startsWith("gl-export-icon--"))
+        ?.slice("gl-export-icon--".length);
+      const icon = name ? EXPORT_ICON_MAP[name] : undefined;
+      if (icon && el.dataset.uxCtrlIcon !== icon) {
+        el.dataset.uxCtrlIcon = icon;
+        el.innerHTML = uxIcon(icon, 16);
+      }
+    });
+  root.querySelectorAll<HTMLElement>(".gl-export-north-icon-popup__option")
+    .forEach((btn) => {
+      if (btn.querySelector(".gl-export-icon")) return; // 选文件项已换
+      setButtonIcon(btn, btn.title.includes("compass") ? "compass" : "north-star");
+    });
+  root.querySelectorAll<HTMLElement>(".gl-export-north-icon-picker")
+    .forEach((btn) => setButtonIcon(btn, "compass"));
+  // 时间轴：按钮内 img(data svg) 按其 svg title 换 Tabler 并补中文 title
+  root.querySelectorAll<HTMLButtonElement>(".maplibregl-ctrl button")
+    .forEach((btn) => {
+      const img = btn.querySelector("img");
+      if (!img) return;
+      let key = "";
+      try {
+        key = decodeURIComponent(img.src).match(/<title>([^<]+)<\/title>/)?.[1] ?? "";
+      } catch { /* 非 data URI 不处理 */ }
+      const hit = TEMPORAL_ICONS[key];
+      if (hit) {
+        if (!btn.title) btn.title = hit[1];
+        setButtonIcon(btn, hit[0]);
+      }
+    });
+  // 绘制工具栏（文字保留，图标在前）与沿路吸附清除键
+  root.querySelectorAll<HTMLElement>("[data-draw-mode]").forEach((btn) => {
+    const icon = DRAW_MODE_ICONS[btn.dataset.drawMode ?? ""];
+    if (icon) setButtonIcon(btn, icon);
+  });
+  root.querySelectorAll<HTMLElement>(
+    "[data-atlas-tool='route-snapper'] button",
+  ).forEach((btn) => setButtonIcon(btn, "eraser"));
+  // 鹰眼折叠键
+  root.querySelectorAll<HTMLElement>("[data-atlas-tool='minimap'] button")
+    .forEach((btn) => setButtonIcon(btn, "compass"));
+  // 面板型控件标题图标（图层控制/高程；高程文案更新会冲掉，观察器补回）
+  const panelIcons: [string, string][] = [
+    ["[data-atlas-tool='layers-control']", "layers"],
+    ["[data-atlas-tool='elevation']", "mountain"],
+  ];
+  for (const [selector, icon] of panelIcons) {
+    root.querySelectorAll<HTMLElement>(selector).forEach((panel) => {
+      if (!panel.querySelector(":scope > .ux-icon")) {
+        panel.insertAdjacentHTML("afterbegin", uxIcon(icon, 16) + " ");
+      }
+    });
+  }
+  // 样式切换条目：缩略图换太阳/月亮图标，标签保留
+  root.querySelectorAll<HTMLElement>(".style-switcher-item").forEach((item) => {
+    const icon = /深|dark/i.test(item.title) ? "moon" : "sun";
+    if (item.dataset.uxCtrlIcon === icon &&
+        item.querySelector(":scope > .ux-icon")) return;
+    item.dataset.uxCtrlIcon = icon;
+    item.querySelectorAll(":scope > img, :scope > .ux-icon")
+      .forEach((n) => n.remove());
+    item.insertAdjacentHTML("afterbegin", uxIcon(icon, 20));
+  });
+  // 对比滑杆手柄与 footprint 旋转手柄
+  root.querySelectorAll<HTMLElement>(
+    ".compare-swiper-vertical, .compare-swiper-horizontal",
+  ).forEach((handle) => {
+    if (!handle.querySelector(":scope > .ux-icon")) {
+      handle.innerHTML = uxIcon("arrows-horizontal", 20);
+    }
+  });
+  root.querySelectorAll<HTMLElement>(".maplibregl-footprint-handle")
+    .forEach((handle) => {
+      if (!handle.querySelector(":scope > .ux-icon")) {
+        handle.innerHTML = uxIcon("rotate", 16);
+      }
+    });
+}
+
+/**
+ * 观察地图容器：插件启用/弹窗打开等异步新增控件时自动统一图标。
+ * 返回断开函数（地图销毁时调用）。装饰本身幂等，不会自激循环。
+ */
+export function observeMapControls(root: HTMLElement): () => void {
+  decorateMapControls(root);
+  let queued = false;
+  const observer = new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      decorateMapControls(root);
+    });
+  });
+  observer.observe(root, { childList: true, subtree: true });
+  return () => observer.disconnect();
 }
 
 // ---------- 「下一步」引导状态机（纯函数，页面负责渲染与点击直达） ----------
