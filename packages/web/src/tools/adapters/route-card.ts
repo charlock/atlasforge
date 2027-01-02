@@ -5,6 +5,7 @@
  * 界面明示非实时导航；无 planRoute 时明示需要宿主接入。
  */
 import { uxIcon } from "../../ux.js";
+import { DRAW_STYLE } from "../../draw-style.js";
 import type { ToolContext, ToolHandle } from "../registry.js";
 import {
   escapeHtml, formatDistance, glassTitle, mountGlassCard,
@@ -71,7 +72,7 @@ export default function createRouteCardTool(ctx: ToolContext): ToolHandle {
     ctx.map.addSource(SRC, { type: "geojson", data: data as never });
     ctx.map.addLayer({
       id: `${SRC}-line`, type: "line", source: SRC,
-      paint: { "line-color": "#2563eb", "line-width": 5, "line-opacity": 0.9 },
+      paint: { "line-color": "#2563eb", "line-width": DRAW_STYLE.completedLineWidth, "line-opacity": 0.9 },
       layout: { "line-cap": "round", "line-join": "round" },
     });
   };

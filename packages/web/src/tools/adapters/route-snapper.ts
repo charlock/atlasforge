@@ -8,6 +8,7 @@
  */
 import type { ToolContext, ToolHandle } from "../registry.js";
 import { hydrateIconButtons } from "../../ux.js";
+import { DRAW_STYLE } from "../../draw-style.js";
 
 type LngLat = [number, number];
 
@@ -208,14 +209,14 @@ export default function createRouteSnapperTool(ctx: ToolContext): ToolHandle {
       ctx.map.addLayer({
         id: LINE_LAYER, type: "line", source: SOURCE,
         filter: ["==", ["geometry-type"], "LineString"],
-        paint: { "line-color": "#dc2626", "line-width": 4 },
+        paint: { "line-color": "#dc2626", "line-width": DRAW_STYLE.completedLineWidth },
       });
       ctx.map.addLayer({
         id: POINT_LAYER, type: "circle", source: SOURCE,
         filter: ["==", ["geometry-type"], "Point"],
         paint: {
-          "circle-radius": 6, "circle-color": "#fff",
-          "circle-stroke-color": "#dc2626", "circle-stroke-width": 3,
+          "circle-radius": DRAW_STYLE.vertexActiveRadius, "circle-color": "#fff",
+          "circle-stroke-color": "#dc2626", "circle-stroke-width": DRAW_STYLE.vertexStrokeWidth,
         },
       });
     }

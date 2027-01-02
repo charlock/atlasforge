@@ -4,6 +4,7 @@
  * 真实距离计算、聚合计数 + 列表联动，点列表飞到地点。
  */
 import { uxIcon } from "../../ux.js";
+import { DRAW_STYLE } from "../../draw-style.js";
 import type { ToolContext, ToolHandle } from "../registry.js";
 import {
   categoryIcon, categoryLabel, escapeHtml, formatDistance,
@@ -55,11 +56,11 @@ export default function createCircleSearchTool(ctx: ToolContext): ToolHandle {
     ctx.map.addSource(SRC, { type: "geojson", data: data as never });
     ctx.map.addLayer({
       id: `${SRC}-fill`, type: "fill", source: SRC,
-      paint: { "fill-color": "#2563eb", "fill-opacity": 0.15 },
+      paint: { "fill-color": "#2563eb", "fill-opacity": DRAW_STYLE.fillOpacity },
     });
     ctx.map.addLayer({
       id: `${SRC}-line`, type: "line", source: SRC,
-      paint: { "line-color": "#2563eb", "line-width": 2, "line-dasharray": [2, 1] },
+      paint: { "line-color": "#2563eb", "line-width": DRAW_STYLE.lineWidth, "line-dasharray": [2, 1] },
     });
   };
   const finish = (radiusM: number) => {

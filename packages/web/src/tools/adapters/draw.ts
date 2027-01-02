@@ -12,6 +12,7 @@ import {
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import type { ToolContext, ToolHandle } from "../registry.js";
 import { hydrateIconButtons } from "../../ux.js";
+import { DRAW_STYLE } from "../../draw-style.js";
 
 const MARKER_DATA_URI =
   "data:image/svg+xml;utf8," + encodeURIComponent(
@@ -47,14 +48,67 @@ export default function createDrawTool(ctx: ToolContext): ToolHandle {
             },
           },
         },
-        styles: { selectedMarkerUrl: MARKER_DATA_URI },
+        styles: {
+          selectedMarkerUrl: MARKER_DATA_URI,
+          // 与测量统一（DRAW_STYLE）：选中线 3、面描边 2/填充 0.1、
+          // 选中顶点半径 5+白描边 2、中点半径 3
+          selectedLineStringWidth: DRAW_STYLE.completedLineWidth,
+          selectedPolygonOutlineWidth: DRAW_STYLE.lineWidth,
+          selectedPolygonFillOpacity: DRAW_STYLE.fillOpacity,
+          selectionPointWidth: DRAW_STYLE.vertexActiveRadius,
+          selectionPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          selectionPointOutlineColor: "#ffffff",
+          midPointWidth: DRAW_STYLE.midPointRadius,
+          midPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          midPointOutlineColor: "#ffffff",
+        },
       }),
-      new TerraDrawPointMode(),
+      new TerraDrawPointMode({
+        styles: {
+          pointWidth: DRAW_STYLE.vertexActiveRadius,
+          pointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          pointOutlineColor: "#ffffff",
+          snappingPointWidth: DRAW_STYLE.vertexActiveRadius,
+          snappingPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          snappingPointOutlineColor: "#ffffff",
+          editedPointWidth: DRAW_STYLE.vertexActiveRadius,
+          editedPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          editedPointOutlineColor: "#ffffff",
+        },
+      }),
       new TerraDrawLineStringMode({
         snapping: { toCoordinate: true, toLine: true },
+        styles: {
+          lineStringWidth: DRAW_STYLE.lineWidth,
+          coordinatePointWidth: DRAW_STYLE.vertexRadius,
+          coordinatePointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          coordinatePointOutlineColor: "#ffffff",
+          closingPointWidth: DRAW_STYLE.vertexActiveRadius,
+          closingPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          closingPointOutlineColor: "#ffffff",
+          snappingPointWidth: DRAW_STYLE.vertexActiveRadius,
+          snappingPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          snappingPointOutlineColor: "#ffffff",
+        },
       }),
       new TerraDrawPolygonMode({
         snapping: { toCoordinate: true, toLine: true },
+        styles: {
+          outlineWidth: DRAW_STYLE.lineWidth,
+          fillOpacity: DRAW_STYLE.fillOpacity,
+          coordinatePointWidth: DRAW_STYLE.vertexRadius,
+          coordinatePointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          coordinatePointOutlineColor: "#ffffff",
+          closingPointWidth: DRAW_STYLE.vertexActiveRadius,
+          closingPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          closingPointOutlineColor: "#ffffff",
+          snappingPointWidth: DRAW_STYLE.vertexActiveRadius,
+          snappingPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          snappingPointOutlineColor: "#ffffff",
+          editedPointWidth: DRAW_STYLE.vertexActiveRadius,
+          editedPointOutlineWidth: DRAW_STYLE.vertexStrokeWidth,
+          editedPointOutlineColor: "#ffffff",
+        },
       }),
     ],
     undoRedo: {

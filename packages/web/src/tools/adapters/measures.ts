@@ -19,6 +19,7 @@ const unwrap = (m: unknown): unknown =>
   : unwrap((m as { default?: unknown }).default ?? m);
 const MeasuresControl = unwrap(MeasuresModule) as typeof import("maplibre-gl-measures").default;
 import { uxIcon } from "../../ux.js";
+import { DRAW_STYLE } from "../../draw-style.js";
 import type { ToolContext, ToolHandle } from "../registry.js";
 import { escapeHtml, glassTitle, mountGlassCard } from "./glass-poi.js";
 
@@ -152,7 +153,15 @@ export default function createMeasuresTool(ctx: ToolContext): ToolHandle {
       lengthMeasurementButtonTitle: "距离测量",
       clearMeasurementsButtonTitle: "清除测量",
     },
-    style: { text: { font: "Noto Sans Bold", haloWidth: 2, color: "#b91c1c" } },
+    style: {
+      text: { font: "Noto Sans Bold", haloWidth: 2, color: "#b91c1c" },
+      // 与绘制编辑共用令牌（基准即本插件现值，显式写死防库升级漂移）
+      common: { midPointRadius: DRAW_STYLE.midPointRadius },
+      lengthMeasurement: { lineWidth: DRAW_STYLE.completedLineWidth },
+      areaMeasurement: {
+        lineWidth: DRAW_STYLE.lineWidth, fillOpacity: DRAW_STYLE.fillOpacity,
+      },
+    },
     onCreate: (features: unknown) => {
       showResults(features);
       ctx.emit("measure:create", features);

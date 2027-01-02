@@ -9,7 +9,7 @@ import * as maplibregl from "maplibre-gl";
 import {
   AtlasMap, ATLAS_MAP_CSS, ATLAS_UX_CSS, TOOL_CHECKLIST_CSS,
   editorNextStep, hydrateIconButtons, hydrateUxIcons,
-  mountToolChecklist, uxIcon,
+  mountToolChecklist, uxIcon, DRAW_STYLE,
 } from "@atlasforge/web";
 import {
   AtlasApiError, AtlasClient, layerSchemaFields,
@@ -337,7 +337,7 @@ function ensureEditLayers(): void {
     filter: ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
     paint: {
       "fill-color": color,
-      "fill-opacity": ["case", ["get", "__selected"], 0.5, 0.25],
+      "fill-opacity": DRAW_STYLE.fillOpacity,
     },
   } as never);
   map.addLayer({
@@ -347,7 +347,7 @@ function ensureEditLayers(): void {
       ["literal", ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]]],
     paint: {
       "line-color": ["case", ["get", "__selected"], "#dc2626", color],
-      "line-width": ["case", ["get", "__selected"], 5, 3],
+      "line-width": DRAW_STYLE.completedLineWidth,
     },
   } as never);
   map.addLayer({
@@ -357,9 +357,10 @@ function ensureEditLayers(): void {
       "circle-color": ["case",
         ["get", "__selected"], "#dc2626",
         ["get", "__hasAsset"], "#7c3aed", color],
-      "circle-radius": ["case", ["get", "__selected"], 9, 7],
+      "circle-radius": ["case", ["get", "__selected"],
+        DRAW_STYLE.vertexActiveRadius, DRAW_STYLE.vertexRadius],
       "circle-stroke-color": "#ffffff",
-      "circle-stroke-width": 2,
+      "circle-stroke-width": DRAW_STYLE.vertexStrokeWidth,
     },
   } as never);
   map.addSource(DRAFT_SOURCE, {
@@ -368,19 +369,21 @@ function ensureEditLayers(): void {
   });
   map.addLayer({
     id: "editor-draft-line", type: "line", source: DRAFT_SOURCE,
-    paint: { "line-color": "#d97706", "line-width": 2.5, "line-dasharray": [2, 1.5] },
+    paint: { "line-color": "#d97706", "line-width": DRAW_STYLE.lineWidth, "line-dasharray": [2, 1.5] },
   } as never);
   map.addLayer({
     id: "editor-draft-fill", type: "fill", source: DRAFT_SOURCE,
     filter: ["==", ["geometry-type"], "Polygon"],
-    paint: { "fill-color": "#d97706", "fill-opacity": 0.18 },
+    paint: { "fill-color": "#d97706", "fill-opacity": DRAW_STYLE.fillOpacity },
   } as never);
   map.addLayer({
     id: "editor-draft-points", type: "circle", source: DRAFT_SOURCE,
     filter: ["==", ["geometry-type"], "Point"],
     paint: {
-      "circle-color": "#d97706", "circle-radius": 5,
-      "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5,
+      "circle-color": "#d97706",
+      "circle-radius": DRAW_STYLE.vertexActiveRadius,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": DRAW_STYLE.vertexStrokeWidth,
     },
   } as never);
 }
