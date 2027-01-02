@@ -60,23 +60,23 @@ test("相机换算：正俯视 pitch 0↔-90，超限俯仰钳制，朝向归一
     center: [121.5, 31.24], headingDeg: -190, pitchDeg: -2,
     rangeMeters: 1000, equivalentHeightMeters: 100,
   });
-  assert.equal(steep.pitch, 75); // Cesium 近水平视角回 2D 钳制明示
+  assert.equal(steep.pitch, 65); // Cesium 近水平视角回 2D 钳制明示
   assert.equal(steep.bearing, 170);
   assert.equal(normalizeBearingDeg(180), 180);
   assert.equal(normalizeBearingDeg(-180), 180);
 });
 
 test("相机换算：极端俯仰/缩放钳制到可读范围（防地面拉伸纯色）", () => {
-  // 2D pitch 85（近地平线）切三维钳制到 75（Cesium -15°）
+  // 2D pitch 85（近地平线）切三维钳制到 65（Cesium -25°）
   const flat = mapLibreCameraToCesium(
     { center: [121.5, 31.24], zoom: 14.5, pitch: 85, bearing: 0 },
     { viewportHeightPx: 1100 });
-  assert.equal(flat.pitchDeg, -15);
+  assert.equal(flat.pitchDeg, -25);
   // 极端放大 zoom 22：距离不低于下限，底图不糊成一片
   const close = mapLibreCameraToCesium(
     { center: [121.5, 31.24], zoom: 22, pitch: 48, bearing: 0 },
     { viewportHeightPx: 1100 });
-  assert.ok(close.rangeMeters >= 500, `range=${close.rangeMeters}`);
+  assert.ok(close.rangeMeters >= 1200, `range=${close.rangeMeters}`);
   // 极端缩小 zoom 2：距离不高于上限，地面不缩成一点
   const far = mapLibreCameraToCesium(
     { center: [121.5, 31.24], zoom: 2, pitch: 0, bearing: 0 },
@@ -87,7 +87,7 @@ test("相机换算：极端俯仰/缩放钳制到可读范围（防地面拉伸�
     { center: [121.5, 31.24], zoom: 14.5, pitch: 55, bearing: 0 },
     { viewportHeightPx: 1100 });
   assert.equal(normal.pitchDeg, -35);
-  assert.ok(normal.rangeMeters > 500 && normal.rangeMeters < 80000);
+  assert.ok(normal.rangeMeters > 1200 && normal.rangeMeters < 80000);
 });
 
 test("Scene→Cesium 描述符：四类对象全映射，area 环闭合", () => {

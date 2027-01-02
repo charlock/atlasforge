@@ -518,7 +518,7 @@ export class AtlasCesiumView {
 
   /**
    * 相机守卫（每帧）：俯仰不越过地平线方向（Cesium pitch 上限
-   * -(90-75)=-15°）、离地高度不低于下限。倾斜拖拽/平移把相机压到
+   * -(90-65)=-25°）、离地高度不低于下限。倾斜拖拽/平移把相机压到
    * 近地面平视时地面极端拉伸、底图不可读，守卫把视角拉回可读
    * 范围；正常俯视/斜视（飞黄山 -25°、曼哈顿 -35°）不受影响。
    */
@@ -672,7 +672,7 @@ export class AtlasCesiumView {
   }
 }
 
-/** Cesium pitch（度）钳制到可读范围 [-90, -15]。 */
+/** Cesium pitch（度）钳制到可读范围 [-90, -25]。 */
 function clampCesiumPitchDeg(pitchDeg: number): number {
   return Math.min(CESIUM_MAX_TILT_PITCH_DEG - 90,
     Math.max(-90, pitchDeg));

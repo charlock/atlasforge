@@ -44,16 +44,16 @@ export const MAPLIBRE_MAX_PITCH_DEG = 85;
 /**
  * 三维相机俯仰上限（MapLibre 口径）：再斜 Cesium 相机接近地平线，
  * 地面被极端拉伸成纯色斜面、底图不可读（主人 2027-01-02 截图
- * 实测）。切三维与三维内倾斜拖拽都钳制到此值（Cesium pitch -15°），
+ * 实测）。切三维与三维内倾斜拖拽都钳制到此值（Cesium pitch -25°），
  * 回切 2D 同样钳制，明示不假装等价。
  */
-export const CESIUM_MAX_TILT_PITCH_DEG = 75;
+export const CESIUM_MAX_TILT_PITCH_DEG = 65;
 /** 三维相机到注视点距离下限（米）：再近底图瓦片放大糊成一片。 */
-export const CESIUM_MIN_RANGE_METERS = 500;
+export const CESIUM_MIN_RANGE_METERS = 1200;
 /** 三维相机到注视点距离上限（米）：再远地面缩成一点不可读。 */
 export const CESIUM_MAX_RANGE_METERS = 80000;
 /** 三维相机离地高度下限（米）：防倾斜/平移把相机压到地面。 */
-export const CESIUM_MIN_CAMERA_HEIGHT_METERS = 150;
+export const CESIUM_MIN_CAMERA_HEIGHT_METERS = 350;
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
