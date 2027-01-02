@@ -49,7 +49,7 @@ export const MAPLIBRE_MAX_PITCH_DEG = 85;
  */
 export const CESIUM_MAX_TILT_PITCH_DEG = 65;
 /** 三维相机到注视点距离下限（米）：再近底图瓦片放大糊成一片。 */
-export const CESIUM_MIN_RANGE_METERS = 1200;
+export const CESIUM_MIN_RANGE_METERS = 1500;
 /** 三维相机到注视点距离上限（米）：再远地面缩成一点不可读。 */
 export const CESIUM_MAX_RANGE_METERS = 80000;
 /** 三维相机离地高度下限（米）：防倾斜/平移把相机压到地面。 */

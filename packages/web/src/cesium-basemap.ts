@@ -50,7 +50,10 @@ export const DEFAULT_CESIUM_BASEMAP: Required<
   Omit<CesiumBasemapOptions, "alpha">> & { alpha: number } = {
   urlTemplate: "/basemap-raster/{z}/{x}/{y}.png",
   rectangle: [121.47, 31.22, 121.53, 31.26],
-  minimumLevel: 10,
+  // 只用最高级别：低级别父瓦片覆盖面远超矩形，矩形外地形采样
+  // 边缘像素拉伸成条纹（主人 2027-01-02 截图）；z15 共 36 张，
+  // 远近视图都可承受，矩形外干净纯色。
+  minimumLevel: 15,
   maximumLevel: 15,
   tileSize: 512,
   credit: "© OpenStreetMap contributors",

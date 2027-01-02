@@ -131,6 +131,7 @@ export class AtlasCesiumView {
   private readonly tilesets = new Map<string, CesiumTypes.Cesium3DTileset>();
   private pickHandler: CesiumTypes.ScreenSpaceEventHandler | null = null;
   private removeCameraGuard: (() => void) | null = null;
+  private containerEl: HTMLElement | null = null;
   private destroyed = false;
   private terrainState: CesiumTerrainState = ellipsoidTerrainState();
   private basemapState: CesiumBasemapState = cesiumBasemapState(null);
@@ -189,7 +190,15 @@ export class AtlasCesiumView {
             tileWidth: resolvedBasemap.tileSize ?? 512,
             tileHeight: resolvedBasemap.tileSize ?? 512,
           }),
-          { alpha: resolvedBasemap.alpha ?? 1 })
+          {
+            alpha: resolvedBasemap.alpha ?? 1,
+            // 图层级矩形裁剪：只给 provider 设 rectangle 时，覆盖区外
+            // 地形瓦片仍采样边缘像素拉伸成条纹（主人截图同类）；
+            // ImageryLayer.rectangle 让覆盖区外干净露出纯色地面。
+            rectangle: resolvedBasemap.rectangle
+              ? Cesium.Rectangle.fromDegrees(...resolvedBasemap.rectangle)
+              : undefined,
+          })
       : false;
     const viewer = new Cesium.Viewer(container, {
       animation: false,
@@ -221,8 +230,12 @@ export class AtlasCesiumView {
     }
     // 底图瓦片为 512px 渲染包：默认 maximumScreenSpaceError=2 会选
     // 过低级别瓦片放大糊成一片（道路/标签不可读）；1.0 让 Cesium
-    // 按屏幕误差选到 z14–15 细节，地形同受益。样例范围小，性能可控。
-    scene.globe.maximumScreenSpaceError = 1.0;
+    // 按屏幕误差选到 z14–15 细节，地形同受益；1.0 细化队列过重、
+    // 低清父瓦片拉伸停留久，1.5 兼顾清晰与细化速度。
+    scene.globe.maximumScreenSpaceError = 1.5;
+    // 瓦片缓存放大：缩放/倾斜往返时已细化瓦片不被淘汰重拉，
+    // 避免低清父瓦片长时间拉伸成条纹（主人截图同类观感）。
+    scene.globe.tileCacheSize = 1000;
     scene.globe.showGroundAtmosphere = false;
     if (scene.skyAtmosphere) scene.skyAtmosphere.show = false;
     if (scene.skyBox) scene.skyBox.show = false;
@@ -240,6 +253,7 @@ export class AtlasCesiumView {
     scene.globe.depthTestAgainstTerrain = false;
 
     const view = new AtlasCesiumView(Cesium, viewer, { ...options, baseUrl });
+    view.containerEl = container;
     view.basemapState = cesiumBasemapState(resolvedBasemap);
     // 叠加影像（如黄山 hillshade）加在底图之上，范围外透明不请求，
     // 与底图覆盖区不重叠时互不冲突；底图关闭时叠加层仍可单独呈现。
@@ -254,10 +268,43 @@ export class AtlasCesiumView {
           minimumLevel: options.imageryMinimumLevel,
           maximumLevel: options.imageryMaximumLevel,
         }),
-        { alpha: options.imageryAlpha ?? 1 }));
+        {
+          alpha: options.imageryAlpha ?? 1,
+          rectangle: options.imageryRectangle
+            ? Cesium.Rectangle.fromDegrees(...options.imageryRectangle)
+            : undefined,
+        }));
     }
     view.bindPicking();
     view.bindCameraGuard();
+    // 底图覆盖区外遮罩：Cesium 对部分覆盖的地形瓦片采样影像边缘
+    // 像素，覆盖区外拉伸成条纹（主人 2027-01-02 截图）；图层
+    // rectangle 裁剪不消除。用带洞纯色多边形盖住覆盖区外近域，
+    // 露出与 globe.baseColor 一致的纯色地面（明示降级口径不变）。
+    if (resolvedBasemap?.rectangle) {
+      const [w, s, e, n] = resolvedBasemap.rectangle;
+      const pad = 1.5;
+      const ring = (a: number, b: number, c: number, d: number) => [
+        Cesium.Cartesian3.fromDegrees(a, b, 2),
+        Cesium.Cartesian3.fromDegrees(c, b, 2),
+        Cesium.Cartesian3.fromDegrees(c, d, 2),
+        Cesium.Cartesian3.fromDegrees(a, d, 2),
+      ];
+      viewer.entities.add({
+        id: "atlas-basemap-outside-mask",
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(
+            ring(w - pad, s - pad, e + pad, n + pad),
+            [new Cesium.PolygonHierarchy(ring(w, s, e, n))],
+          ),
+          // 实体材质不受光照、比 globe.baseColor 亮一档，取深一号
+          // 灰绿读作地面，避免纯白像地图没加载。
+          material: Cesium.Color.fromCssColorString(
+            options.globeBaseColor ?? "#b7c2b0"),
+          perPositionHeight: true,
+        },
+      });
+    }
     if (normalizeTerrainUrl(options.terrainUrl)) {
       // 真地形加载失败只降级椭球并明示（setTerrainUrl 内部处理），
       // 不让整个三维视图创建失败。
@@ -531,6 +578,13 @@ export class AtlasCesiumView {
         if (this.destroyed) return;
         const camera = this.viewer.camera;
         const carto = camera.positionCartographic;
+        // 诊断口径（不显示）：供真实浏览器验证读相机俯仰/高度。
+        if (this.containerEl) {
+          this.containerEl.dataset.cameraPitchDeg =
+            Cesium.Math.toDegrees(camera.pitch).toFixed(1);
+          this.containerEl.dataset.cameraHeightMeters =
+            carto.height.toFixed(0);
+        }
         const tooFlat = camera.pitch > maxPitchRad;
         const tooLow = carto.height < CESIUM_MIN_CAMERA_HEIGHT_METERS;
         if (!tooFlat && !tooLow) return;
