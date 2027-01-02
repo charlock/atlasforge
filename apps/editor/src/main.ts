@@ -8,7 +8,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
 import {
   AtlasMap, ATLAS_MAP_CSS, ATLAS_UX_CSS, TOOL_CHECKLIST_CSS,
-  editorNextStep, hydrateUxIcons, mountToolChecklist, uxIcon,
+  editorNextStep, hydrateIconButtons, hydrateUxIcons,
+  mountToolChecklist, uxIcon,
 } from "@atlasforge/web";
 import {
   AtlasApiError, AtlasClient, layerSchemaFields,
@@ -24,6 +25,7 @@ const KEY_STORAGE = "atlasforge.editor.accessKey";
 const styleEl = document.createElement("style");
 styleEl.textContent = ATLAS_UX_CSS + ATLAS_MAP_CSS + TOOL_CHECKLIST_CSS;
 hydrateUxIcons();
+hydrateIconButtons();
 document.head.appendChild(styleEl);
 
 const $ = <T extends HTMLElement>(id: string) =>

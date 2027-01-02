@@ -157,6 +157,43 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
 .maplibregl-legend-close-button,.maplibregl-legend-group-collapse{
   display:inline-flex;align-items:center;justify-content:center;
   background-image:none!important;color:var(--ux-ink);cursor:pointer}
+/* 图例弹出层单框单关闭（主人实测双关闭/双边框修复）：库自带
+   ::before mask 图标与 decorateMapControls 注入的 Tabler 图标
+   并存成两个 X，关掉 mask 只留 Tabler；面板本体 .maplibregl-
+   legend-list 是玻璃卡，外层 .maplibregl-ctrl-group 又带一层
+   边框/阴影/圆角，展开时剥掉外层只留玻璃卡一层（收起时只剩
+   开关按钮，外层边框保留）。同类 style-switcher 容器同处理。 */
+.maplibregl-legend-close-button::before,
+.maplibregl-legend-group-collapse::before,
+.maplibregl-legend-style-button::before{
+  content:none!important;display:none!important}
+.maplibregl-ctrl-group:has(> .maplibregl-legend-list[style*="block"]),
+.maplibregl-ctrl-group:has(> .style-switcher-container){
+  border:0;background:transparent;box-shadow:none;border-radius:0;
+  overflow:visible}
+.maplibregl-legend-list{margin:0!important;padding:10px 12px 12px;
+  min-width:190px;box-sizing:border-box}
+.maplibregl-legend-title-label{margin:0 44px 6px 0!important;
+  padding-right:0!important;font-size:var(--ux-fs-section)!important;
+  color:var(--ux-glass-ink)!important;line-height:40px}
+.maplibregl-legend-list .maplibregl-legend-close-button{
+  top:4px;right:4px;width:40px;height:40px;min-width:40px;
+  min-height:40px;border-radius:999px}
+.maplibregl-legend-list .maplibregl-legend-close-button:hover{
+  background:rgba(37,99,235,.12)}
+.maplibregl-legend-group-collapse,.maplibregl-legend-style-button{
+  width:32px;height:32px;min-width:32px;min-height:32px;
+  border-radius:8px}
+.maplibregl-legend-switcher{background-image:none!important}
+/* 图例显隐眼睛换 Tabler eye/eye-off（库 mask 变量覆盖） */
+.maplibregl-legend-list{
+  --maplibregl-legend-icon-visible:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0'/%3E%3Cpath d='M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6'/%3E%3C/svg%3E");
+  --maplibregl-legend-icon-hidden:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.585 10.587a2 2 0 0 0 2.829 2.828'/%3E%3Cpath d='M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E")}
+.maplibregl-legend-onlyRendered{display:flex;align-items:center;gap:6px;
+  min-height:32px;font-size:var(--ux-fs-note);color:var(--ux-glass-muted)}
+.maplibregl-legend-tree{margin:2px 0 0;padding:0;list-style:none}
+.maplibregl-legend-row{display:flex;align-items:center;gap:6px;
+  min-height:32px;font-size:var(--ux-fs-body)}
 .maplibregl-footprint-handle{
   display:flex;align-items:center;justify-content:center;
   color:var(--ux-accent)}
@@ -259,6 +296,32 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
 .ux-card-close{position:absolute;top:6px;right:6px;width:40px;height:40px;
   min-height:40px!important;padding:0!important;border-radius:999px!important;
   display:inline-flex;align-items:center;justify-content:center}
+/* 纯图标按钮（绘制编辑等工具栏，主人要求图标文字不叠加）：
+   只显示 Tabler 图标，文字进 tooltip——悬停/键盘聚焦/长按
+   （:active）显示，aria-label/title 同步保留无障碍与原生提示
+   （hydrateIconButtons 悬停时临时摘 title 防双 tooltip）。 */
+.ux-icon-btn{position:relative;display:inline-flex;align-items:center;
+  justify-content:center;width:40px;height:40px;min-width:40px;
+  min-height:40px;padding:0!important;flex:none}
+.ux-icon-btn .ux-icon{margin-right:0}
+.ux-icon-btn .ux-tip{position:absolute;left:50%;top:calc(100% + 8px);
+  transform:translate(-50%,-4px);padding:4px 9px;border-radius:8px;
+  background:rgba(17,24,39,.92);color:#fff;font-size:var(--ux-fs-note);
+  line-height:1.4;white-space:nowrap;pointer-events:none;opacity:0;
+  visibility:hidden;transition:opacity .15s,transform .15s;z-index:30}
+.ux-icon-btn:hover .ux-tip,.ux-icon-btn:focus-visible .ux-tip,
+.ux-icon-btn:active .ux-tip{opacity:1;visibility:visible;
+  transform:translate(-50%,0)}
+[data-atlas-tool="draw"].maplibregl-ctrl-group,
+[data-atlas-tool="route-snapper"].maplibregl-ctrl-group{overflow:visible}
+[data-atlas-tool="minimap"] .ux-tip{left:auto;right:0;
+  transform:translate(0,-4px)}
+[data-atlas-tool="minimap"] .ux-icon-btn:hover .ux-tip,
+[data-atlas-tool="minimap"] .ux-icon-btn:focus-visible .ux-tip,
+[data-atlas-tool="minimap"] .ux-icon-btn:active .ux-tip{
+  transform:translate(0,0)}
+@media (prefers-reduced-motion:reduce){
+  .ux-icon-btn .ux-tip{transition:none}}
 .ux-glass{position:relative}
 .ux-popup-card{position:absolute;z-index:6;left:12px;bottom:74px;
   animation:ux-glass-in .28s cubic-bezier(.22,.9,.3,1)}
@@ -394,6 +457,41 @@ export function hydrateUxIcons(root: ParentNode = document): void {
   });
 }
 
+/**
+ * 纯图标按钮注入：带 data-ux-tip 的按钮只留图标，文字移入
+ * tooltip span（悬停/聚焦/长按显示）并同步 aria-label/title。
+ * 幂等；悬停/聚焦期间临时摘掉 title，避免原生与自定义双 tooltip。
+ */
+export function hydrateIconButtons(root: ParentNode = document): void {
+  root.querySelectorAll<HTMLElement>("[data-ux-tip]").forEach((el) => {
+    const tip = el.dataset.uxTip!;
+    el.classList.add("ux-icon-btn");
+    if (!el.getAttribute("aria-label")) el.setAttribute("aria-label", tip);
+    if (!el.title) el.title = tip;
+    if (el.dataset.uxTipDone) return;
+    el.dataset.uxTipDone = "1";
+    // 去掉可见文字节点（图标 svg 与 tooltip span 保留）
+    [...el.childNodes].forEach((n) => {
+      if (n.nodeType === 3) n.remove();
+    });
+    const span = document.createElement("span");
+    span.className = "ux-tip";
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = tip;
+    el.appendChild(span);
+    const stash = (): void => {
+      if (el.title) { el.dataset.uxTitle = el.title; el.title = ""; }
+    };
+    const restore = (): void => {
+      if (el.dataset.uxTitle) el.title = el.dataset.uxTitle;
+    };
+    el.addEventListener("mouseenter", stash);
+    el.addEventListener("mouseleave", restore);
+    el.addEventListener("focus", stash);
+    el.addEventListener("blur", restore);
+  });
+}
+
 // ---------- 浮动控件图标统一（Tabler） ----------
 
 /** 原生/第三方控件按钮类名 → Tabler 图标名。 */
@@ -412,6 +510,7 @@ const CTRL_CLASS_ICONS: [string, string][] = [
   [".maplibregl-legend-close-button", "close"],
   [".maplibregl-legend-group-collapse", "chevron-down"],
   [".maplibregl-legend-style-button", "pen"],
+  [".maplibregl-popup-close-button", "close"],
 ];
 
 /** 按按钮 title 识别（测量三键、导出弹窗缩放等无稳定类名者）。 */
@@ -482,6 +581,19 @@ export function decorateMapControls(root: ParentNode = document): void {
     root.querySelectorAll<HTMLElement>(selector).forEach((btn) =>
       setButtonIcon(btn, icon));
   }
+  // 关闭键只留一个 Tabler x：清残留字符（如 popup 的 ×），
+  // 图例关闭提示中文化；库自带 mask 图标已由 CSS 关掉。
+  root.querySelectorAll<HTMLElement>(
+    ".maplibregl-legend-close-button, .maplibregl-popup-close-button",
+  ).forEach((btn) => {
+    [...btn.childNodes].forEach((n) => {
+      if (n.nodeType === 3) n.remove();
+    });
+    const label = btn.classList.contains("maplibregl-legend-close-button")
+      ? "关闭图例" : "关闭";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  });
   // 测量/导出弹窗等按 title 识别的图标按钮（无文字或仅图标）
   root.querySelectorAll<HTMLElement>(
     ".maplibregl-measures button, .gl-export-zoom__button",

@@ -75,6 +75,23 @@ test("浮动控件图标：映射齐全且 CSS 清第三方背景图", async () 
   assert.match(ATLAS_UX_CSS, /style-switcher-item\.selected::after/);
 });
 
+test("图例弹出层单框单关闭 + 纯图标按钮 tooltip", async () => {
+  const { hydrateIconButtons } = await import("../dist/ux.js");
+  assert.equal(typeof hydrateIconButtons, "function");
+  // 库自带 mask 关闭/折叠/样式图标关掉，只留注入的 Tabler
+  assert.match(ATLAS_UX_CSS,
+    /\.maplibregl-legend-close-button::before[\s\S]*?content:none!important/);
+  // 展开时外层 ctrl-group 边框剥掉，只留玻璃卡一层
+  assert.match(ATLAS_UX_CSS,
+    /ctrl-group:has\(> \.maplibregl-legend-list\[style\*="block"\]\)/);
+  assert.match(ATLAS_UX_CSS, /\.maplibregl-legend-list\{margin:0!important/);
+  // 纯图标按钮：tooltip 悬停/聚焦/长按显示
+  assert.match(ATLAS_UX_CSS, /\.ux-icon-btn \.ux-tip/);
+  assert.match(ATLAS_UX_CSS, /\.ux-icon-btn:hover \.ux-tip/);
+  assert.match(ATLAS_UX_CSS, /\.ux-icon-btn:focus-visible \.ux-tip/);
+  assert.match(ATLAS_UX_CSS, /\.ux-icon-btn:active \.ux-tip/);
+});
+
 test("玻璃拟态弹出层：模糊/圆角/动效/reduced-motion/深色", () => {
   assert.match(ATLAS_UX_CSS, /\.ux-glass/);
   assert.match(ATLAS_UX_CSS, /backdrop-filter:blur\(14px\)/);

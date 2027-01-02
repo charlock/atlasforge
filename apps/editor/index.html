@@ -183,23 +183,23 @@
       <div class="group-body">
       <p class="note">选好图层后，点画点/画线/画面，再在地图上点击添加。</p>
       <div class="row">
-        <button id="btn-mode-select" data-testid="mode-select-btn" type="button" class="active" data-icon="cursor">选择</button>
-        <button id="btn-draw-point" data-testid="draw-point-btn" type="button" data-icon="point">画点</button>
-        <button id="btn-draw-line" data-testid="draw-line-btn" type="button" data-icon="line">画线</button>
-        <button id="btn-draw-polygon" data-testid="draw-polygon-btn" type="button" data-icon="polygon">画面</button>
+        <button id="btn-mode-select" data-testid="mode-select-btn" type="button" class="active" data-icon="cursor" data-ux-tip="选择" title="选择" aria-label="选择">选择</button>
+        <button id="btn-draw-point" data-testid="draw-point-btn" type="button" data-icon="point" data-ux-tip="画点" title="画点" aria-label="画点">画点</button>
+        <button id="btn-draw-line" data-testid="draw-line-btn" type="button" data-icon="line" data-ux-tip="画线" title="画线" aria-label="画线">画线</button>
+        <button id="btn-draw-polygon" data-testid="draw-polygon-btn" type="button" data-icon="polygon" data-ux-tip="画面" title="画面" aria-label="画面">画面</button>
       </div>
       <div class="row">
-        <button id="btn-draw-finish" data-testid="draw-finish-btn" type="button" data-icon="check">完成绘制</button>
-        <button id="btn-draw-cancel" data-testid="draw-cancel-btn" type="button" data-icon="close">取消</button>
-        <button id="btn-undo" data-testid="undo-btn" type="button" data-icon="undo">撤销</button>
-        <button id="btn-redo" data-testid="redo-btn" type="button" data-icon="redo">重做</button>
+        <button id="btn-draw-finish" data-testid="draw-finish-btn" type="button" data-icon="check" data-ux-tip="完成绘制" title="完成绘制" aria-label="完成绘制">完成绘制</button>
+        <button id="btn-draw-cancel" data-testid="draw-cancel-btn" type="button" data-icon="close" data-ux-tip="取消绘制" title="取消绘制" aria-label="取消绘制">取消</button>
+        <button id="btn-undo" data-testid="undo-btn" type="button" data-icon="undo" data-ux-tip="撤销" title="撤销" aria-label="撤销">撤销</button>
+        <button id="btn-redo" data-testid="redo-btn" type="button" data-icon="redo" data-ux-tip="重做" title="重做" aria-label="重做">重做</button>
       </div>
       <p class="note">线和面：逐个点击落点，双击或点「完成绘制」收尾。选中内容后可拖动红色圆点改形状。</p>
       <h3>图层内容</h3>
       <ul class="list" id="feature-list" data-testid="feature-list"></ul>
       <div class="row">
         <button id="btn-reload-features" data-testid="reload-features-btn" type="button" data-icon="refresh">重新加载</button>
-        <button id="btn-delete-feature" data-testid="delete-feature-btn" type="button" class="danger" data-icon="trash">删除选中</button>
+        <button id="btn-delete-feature" data-testid="delete-feature-btn" type="button" class="danger" data-icon="trash" data-ux-tip="删除选中" title="删除选中" aria-label="删除选中">删除选中</button>
       </div>
       <details class="ux-adv">
         <summary>保存与冲突说明</summary>

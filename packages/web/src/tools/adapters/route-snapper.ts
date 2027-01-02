@@ -7,6 +7,7 @@
  * 沿路网 Dijkstra 求径，零境外、无路网配置明示报错。
  */
 import type { ToolContext, ToolHandle } from "../registry.js";
+import { hydrateIconButtons } from "../../ux.js";
 
 type LngLat = [number, number];
 
@@ -165,9 +166,12 @@ export default function createRouteSnapperTool(ctx: ToolContext): ToolHandle {
   label.textContent = "沿路吸附：点击地图添加途经点";
   const clear = document.createElement("button");
   clear.type = "button";
-  clear.textContent = "清除";
-  clear.style.cssText = "margin-left:8px;padding:2px 8px;cursor:pointer";
+  clear.dataset.uxTip = "清除途经点";
+  clear.title = "清除途经点";
+  clear.setAttribute("aria-label", "清除途经点");
+  clear.style.cssText = "margin-left:8px;cursor:pointer;vertical-align:middle";
   panel.append(label, clear);
+  hydrateIconButtons(panel);
   const control = {
     onAdd: () => panel,
     onRemove: () => panel.remove(),

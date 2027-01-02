@@ -11,6 +11,7 @@ import {
 } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import type { ToolContext, ToolHandle } from "../registry.js";
+import { hydrateIconButtons } from "../../ux.js";
 
 const MARKER_DATA_URI =
   "data:image/svg+xml;utf8," + encodeURIComponent(
@@ -82,7 +83,7 @@ export default function createDrawTool(ctx: ToolContext): ToolHandle {
     toolbar.dataset.atlasTool = "draw";
     toolbar.className = "maplibregl-ctrl maplibregl-ctrl-group";
     toolbar.style.cssText =
-      "display:flex;gap:4px;padding:6px;background:#fff;border-radius:6px";
+      "display:flex;gap:2px;padding:4px";
     const items: [string, string][] = [
       ["select", "选择"], ["point", "画点"], ["linestring", "画线"],
       ["polygon", "画面"], ["undo", "撤销"], ["redo", "重做"],
@@ -91,11 +92,12 @@ export default function createDrawTool(ctx: ToolContext): ToolHandle {
     for (const [mode, label] of items) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.textContent = label;
+      // 纯图标（decorateMapControls 注入 Tabler），文字进 tooltip
+      btn.dataset.uxTip = label;
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
       btn.dataset.drawMode = mode;
-      btn.style.cssText =
-        "padding:4px 9px;border:1px solid #d1d5db;border-radius:5px;" +
-        "background:#fff;cursor:pointer;font-size:12px";
+      btn.style.cssText = "cursor:pointer";
       btn.addEventListener("click", () => {
         if (mode === "undo") draw.undo();
         else if (mode === "redo") draw.redo();
@@ -113,15 +115,17 @@ export default function createDrawTool(ctx: ToolContext): ToolHandle {
       getDefaultPosition: () => "top-left" as const,
     };
     ctx.map.addControl(control, "top-left");
+    hydrateIconButtons(toolbar);
     (toolbar as unknown as { _control: unknown })._control = control;
   }
   function setMode(mode: DrawModeName): void {
     draw.setMode(mode);
     for (const [name, btn] of buttons) {
       const active = name === mode;
-      btn.style.background = active ? "#2563eb" : "#fff";
+      btn.style.background = active ? "#2563eb" : "transparent";
       btn.style.color = active ? "#fff" : "";
       btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
     }
     ctx.emit("draw:mode", { mode });
   }

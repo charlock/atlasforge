@@ -11,8 +11,8 @@ test("absolutizeUrl: 相对/根相对解析，占位符保留，绝对与自定�
     "https://maps.example.test/basemap/sprites/sprite");
   assert.equal(absolutizeUrl("/martin/pkg/{z}/{x}/{y}", BASE),
     "https://maps.example.test/martin/pkg/{z}/{x}/{y}");
-  assert.equal(absolutizeUrl("./glyphs/{fontstack}/{range}.pbf", BASE),
-    "https://maps.example.test/basemap/glyphs/{fontstack}/{range}.pbf");
+  assert.equal(absolutizeUrl("./glyphs-v2/{fontstack}/{range}.pbf", BASE),
+    "https://maps.example.test/basemap/glyphs-v2/{fontstack}/{range}.pbf");
   assert.equal(absolutizeUrl("https://cdn.example.test/sprite", BASE),
     "https://cdn.example.test/sprite");
   assert.equal(absolutizeUrl("pmtiles://../pmtiles/a.pmtiles", BASE),
@@ -37,7 +37,7 @@ test("样例 style.json: 变换后无相对 URL，sprite/glyph 文件真实存�
     new URL("../../../deploy/data/basemap/style.json", import.meta.url));
   const raw = JSON.parse(readFileSync(stylePath, "utf8"));
   // 第 3 期 glyph 生产字体已供给：字段存在且指向真实 PBF（见下）
-  assert.equal(raw.glyphs, "./glyphs/{fontstack}/{range}.pbf");
+  assert.equal(raw.glyphs, "./glyphs-v2/{fontstack}/{range}.pbf");
   const style = absolutizeStyleUrls(raw, BASE);
   const urls = collectUrls(style);
   assert.ok(urls.length >= 2, "至少 sprite + tiles");
@@ -52,7 +52,7 @@ test("样例 style.json: 变换后无相对 URL，sprite/glyph 文件真实存�
     assert.ok(existsSync(spritesDir + f), `缺失 sprite 文件 ${f}`);
   }
   assert.equal(style.glyphs,
-    "https://maps.example.test/basemap/glyphs/{fontstack}/{range}.pbf");
+    "https://maps.example.test/basemap/glyphs-v2/{fontstack}/{range}.pbf");
   // glyph PBF 真实存在：两 fontstack 的 ASCII/中文/空区间抽查
   const glyphsDir = fileURLToPath(
     new URL("../../../deploy/data/basemap/glyphs/", import.meta.url));

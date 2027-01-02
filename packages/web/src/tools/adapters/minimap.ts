@@ -5,6 +5,7 @@
  * 本实现第二地图复用宿主同源 style/Worker，零境外请求。
  */
 import type { ToolContext, ToolHandle } from "../registry.js";
+import { hydrateIconButtons } from "../../ux.js";
 
 const RECT_SOURCE = "atlas-minimap-viewport";
 const RECT_LAYER = "atlas-minimap-viewport-line";
@@ -21,13 +22,15 @@ export default function createMinimapTool(ctx: ToolContext): ToolHandle {
   el.style.cssText = "position:absolute;inset:0";
   const toggle = document.createElement("button");
   toggle.type = "button";
-  toggle.textContent = "鹰眼";
+  toggle.dataset.uxTip = "折叠/展开鹰眼小地图";
   toggle.title = "折叠/展开鹰眼小地图";
+  toggle.setAttribute("aria-label", "折叠/展开鹰眼小地图");
   toggle.style.cssText =
-    "position:absolute;right:4px;top:4px;z-index:2;padding:1px 7px;" +
-    "font-size:11px;border:1px solid #d1d5db;border-radius:5px;" +
+    "position:absolute;right:4px;top:4px;z-index:2;" +
+    "border:1px solid #d1d5db;border-radius:8px;" +
     "background:rgba(255,255,255,.92);cursor:pointer";
   wrap.append(el, toggle);
+  hydrateIconButtons(wrap);
   ctx.container.appendChild(wrap);
   const mini = ctx.createMap(el, { interactive: false, zoomOffset });
   let collapsed = false;
