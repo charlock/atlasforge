@@ -1,0 +1,19 @@
+{
+  "name": "basemap-raster",
+  "kind": "basemap-raster-xyz-png",
+  "tileSize": 512,
+  "minZoom": 10,
+  "maxZoom": 15,
+  "bounds": [
+    121.47,
+    31.22,
+    121.53,
+    31.26
+  ],
+  "tileCount": 55,
+  "bytes": 5139167,
+  "attribution": "© OpenStreetMap contributors",
+  "license": "ODbL-1.0 (OpenStreetMap data); attribution required",
+  "source": "Rendered at build time by pipeline/render_basemap_raster.py from our own offline vector package lujiazui-2027.01.01.pmtiles (sha256 a9f9eead2d892307a42b4ea16a34d4b85a60c5d928054ebb0fe218e904dd0bd2) with the same style.json as the 2D map; no external tiles fetched. Zoom above the package maxZoom (14) is vector overzoom.",
+  "coverageNote": "Raster basemap covers only the package bounds; outside them Cesium shows the plain globe colour (declared degradation, not imagery)."
+}

@@ -156,9 +156,11 @@ async function main(): Promise<void> {
       terrainUrl: "/terrain/huangshan/",
       terrainBounds: [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
       terrainCredit: "Terrain: AWS Terrain Tiles / SRTM",
-      // hillshade 同源叠加增强起伏明暗（与顶点法线光照双保险）：
-      // 限定 DEM bbox + z10–13，范围外不请求、保持透明；alpha 0.45
-      // 让阴影与地表底色柔和混合、弱化范围边缘接缝。无影像底图口径不变。
+      // 三维底图缺省启用 SDK 默认同源栅格底图（/basemap-raster/，
+      // 构建期从陆家嘴离线矢量包渲染，道路/水系/建筑/中文标签）；
+      // hillshade 为底图之上的叠加层增强黄山起伏明暗（与顶点法线
+      // 光照双保险）：限定 DEM bbox + z10–13，范围外不请求、保持
+      // 透明；alpha 0.45 让阴影与地表柔和混合、弱化边缘接缝。
       imageryUrlTemplate:
         "/textures/huangshan-dem-hillshade/{z}/{x}/{y}.png?v=20270102",
       imageryRectangle:
@@ -366,7 +368,11 @@ async function main(): Promise<void> {
         p3Log(target === "3d"
           ? "已切换到三维，标注和路线都在"
           : "已切换回平面地图");
-        if (target === "3d") p3Log(atlas.getTerrainState().note);
+        if (target === "3d") {
+          p3Log(atlas.getTerrainState().note);
+          const bm = atlas.getCesiumBasemapState();
+          if (bm) p3Log(bm.note);
+        }
       } catch (error) {
         p3Log(`三维切换失败（保持 2D）：${error instanceof Error ? error.message : String(error)}`);
       } finally {

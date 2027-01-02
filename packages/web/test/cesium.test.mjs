@@ -192,3 +192,28 @@ test("固定光方向：单位向量、向下照（与当地 up 反向分量 = -
   assert.ok(Math.abs(dot(east) - 0.5) < 1e-12, `east=${dot(east)}`);
   assert.ok(Math.abs(dot(north) + 0.5) < 1e-12, `north=${dot(north)}`);
 });
+
+import {
+  DEFAULT_CESIUM_BASEMAP, cesiumBasemapState, resolveCesiumBasemap,
+} from "../dist/cesium-basemap.js";
+
+test("三维底图：缺省启用默认同源底图，false 关闭，对象合并覆盖", () => {
+  const def = resolveCesiumBasemap(undefined);
+  assert.equal(def.urlTemplate, "/basemap-raster/{z}/{x}/{y}.png");
+  assert.deepEqual(def.rectangle, [121.47, 31.22, 121.53, 31.26]);
+  assert.equal(def.credit, "© OpenStreetMap contributors");
+  assert.equal(resolveCesiumBasemap(false), null);
+  assert.equal(resolveCesiumBasemap(null), null);
+  const custom = resolveCesiumBasemap({
+    urlTemplate: "/my/{z}/{x}/{y}.png", maximumLevel: 16,
+  });
+  assert.equal(custom.urlTemplate, "/my/{z}/{x}/{y}.png");
+  assert.equal(custom.maximumLevel, 16);
+  assert.deepEqual(custom.rectangle, DEFAULT_CESIUM_BASEMAP.rectangle);
+  const off = cesiumBasemapState(null);
+  assert.equal(off.enabled, false);
+  assert.match(off.note, /纯色/);
+  const on = cesiumBasemapState(def);
+  assert.equal(on.enabled, true);
+  assert.match(on.note, /范围外为纯色地面/);
+});

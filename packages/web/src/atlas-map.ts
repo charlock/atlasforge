@@ -102,6 +102,7 @@ import {
   type CesiumTerrainState,
   type TerrainBounds,
 } from "./cesium-terrain.js";
+import type { CesiumBasemapState } from "./cesium-basemap.js";
 import { BUILTIN_TOOLS, ToolRegistry } from "./tools/index.js";
 import type { ToolContext } from "./tools/registry.js";
 import {
@@ -1965,6 +1966,14 @@ export class AtlasMap {
       });
       throw new Error(message);
     }
+  }
+
+  /**
+   * 三维底图口径：插件未加载时返回 null；加载后为默认同源底图
+   * （覆盖范围外纯色明示）或已关闭状态。
+   */
+  getCesiumBasemapState(): CesiumBasemapState | null {
+    return this.cesiumView?.getBasemapState() ?? null;
   }
 
   getCesiumView(): AtlasCesiumView | null {

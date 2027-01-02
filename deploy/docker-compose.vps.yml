@@ -51,6 +51,7 @@ services:
       - ../../data/basemap:/usr/share/nginx/basemap-data:ro
       - ../../data/textures:/usr/share/nginx/textures-data:ro
       - ../../data/terrain:/usr/share/nginx/terrain-data:ro
+      - ../../data/basemap-raster:/usr/share/nginx/basemap-raster-data:ro
     networks:
       atlasforge:
         aliases: [atlasforge-gateway]

@@ -22,3 +22,7 @@ maps-demo-verify.png
 # glyph PBFs are generated (pipeline/build_glyphs.py), ~50MB, not in git;
 # deploy syncs them to the VPS basemap data dir.
 deploy/data/basemap/glyphs/**/*.pbf
+# Cesium raster basemap tiles are generated
+# (pipeline/render_basemap_raster.py, ~5MB), not in git; manifest.json
+# stays tracked and deploy syncs tiles to the VPS basemap-raster dir.
+deploy/data/basemap-raster/**/*.png

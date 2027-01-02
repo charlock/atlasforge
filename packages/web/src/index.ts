@@ -21,6 +21,7 @@ export * from "./raster.js";
 export * from "./cesium-camera.js";
 export * from "./cesium-scene.js";
 export * from "./cesium-terrain.js";
+export * from "./cesium-basemap.js";
 export type {
   AtlasCesiumView, CesiumPluginOptions, CesiumRenderResult,
   LoadedTilesetInfo,

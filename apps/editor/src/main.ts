@@ -1832,6 +1832,24 @@ async function main(): Promise<void> {
     workerUrl: new URL(`./${__ATLAS_WORKER_FILE__}`, import.meta.url).href,
     center: [121.5005, 31.2365],
     zoom: 14.5,
+    // 三维：Cesium 静态资源与 demo 同源共用一份；底图缺省启用 SDK
+    // 默认同源栅格底图（陆家嘴范围道路/水系/建筑/中文标签，范围外
+    // 纯色明示），黄山真地形 + hillshade 叠加与 demo 同口径。
+    cesium: {
+      baseUrl: "/demo/cesium/",
+      terrainUrl: "/terrain/huangshan/",
+      terrainBounds: [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
+      terrainCredit: "Terrain: AWS Terrain Tiles / SRTM",
+      imageryUrlTemplate:
+        "/textures/huangshan-dem-hillshade/{z}/{x}/{y}.png?v=20270102",
+      imageryRectangle:
+        [118.125, 30.06909396443886, 118.212890625, 30.145139954429094],
+      imageryMinimumLevel: 10,
+      imageryMaximumLevel: 13,
+      imageryAlpha: 0.45,
+      imageryCredit: "Hillshade: AWS Terrain Tiles / SRTM",
+      fixedLight: { center: [118.169, 30.107], azimuthDeg: 315, altitudeDeg: 45 },
+    },
     onError: (error) => {
       if (error.degraded) showBanner(`部分功能降级运行：${error.message}`);
     },
@@ -1997,6 +2015,31 @@ async function main(): Promise<void> {
     setConn("idle", "还没连接");
     ($("conn-details") as HTMLDetailsElement).open = true;
   }
+  const btnView3d = $("btn-view-3d") as HTMLButtonElement;
+  btnView3d.addEventListener("click", () => {
+    void (async () => {
+      const target = atlas.getViewMode() === "3d" ? "2d" : "3d";
+      btnView3d.disabled = true;
+      try {
+        await atlas.setViewMode(target);
+        btnView3d.innerHTML = uxIcon("cube") +
+          (target === "3d" ? "切换回平面" : "切换到三维");
+        btnView3d.classList.toggle("active", target === "3d");
+        if (target === "3d") {
+          const bm = atlas.getCesiumBasemapState();
+          setStatus(bm?.enabled
+            ? "已切换到三维，地面是本站离线底图（陆家嘴范围），绘制请切回平面"
+            : "已切换到三维，绘制请切回平面");
+        } else {
+          setStatus("已切换回平面地图，可以继续绘制");
+        }
+      } catch (error) {
+        setStatus(`三维切换失败（保持平面）：${error instanceof Error ? error.message : String(error)}`, true);
+      } finally {
+        btnView3d.disabled = false;
+      }
+    })();
+  });
   $("btn-save-key").addEventListener("click", () => {
     accessKey = keyInput.value.trim();
     if (accessKey) localStorage.setItem(KEY_STORAGE, accessKey);

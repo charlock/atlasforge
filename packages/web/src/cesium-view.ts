@@ -18,6 +18,11 @@
  *   无顶点法线时 Cesium 不做地形明暗、纯色地表上起伏不可见；
  *   quantized-mesh 包须带 octvertexnormals 扩展（layer.json 声明），
  *   旧包无扩展时 Cesium 自动不请求法线、不报错，仅无光照明暗。
+ * - 底图：默认同源栅格底图（cesium-basemap.ts，构建期从自有离线
+ *   矢量包渲染，/basemap-raster/），三维地面可见道路/水系/建筑/
+ *   中文标签；basemap: false 可关闭，对象可覆盖模板/范围。覆盖
+ *   范围外纯色地面明示。imageryUrlTemplate 为底图之上的叠加层
+ *   （如黄山 hillshade），不再充当唯一影像。
  *   Ion token 显式清空，杜绝境外请求。
  * - Scene 对象经 cesium-scene.ts 描述符渲染为 Entity，与 2D 共用
  *   同一份 Scene JSON；3D Tiles 经 load3DTiles(url) 加载同源 tileset。
@@ -44,6 +49,12 @@ import {
   type CesiumTerrainState,
   type FixedLightOptions,
 } from "./cesium-terrain.js";
+import {
+  cesiumBasemapState,
+  resolveCesiumBasemap,
+  type CesiumBasemapOptions,
+  type CesiumBasemapState,
+} from "./cesium-basemap.js";
 
 type CesiumModule = typeof CesiumTypes;
 
@@ -54,8 +65,14 @@ export interface CesiumPluginOptions
   /** 容器；缺省由 AtlasMap 在地图容器内建覆盖层。 */
   container?: string | HTMLElement;
   /**
-   * 同源影像瓦片模板（{z}/{x}/{y}）；缺省 null = 无影像底图，
-   * 纯色椭球地表（明示降级，不指向境外影像服务）。
+   * 三维底图：缺省启用默认同源栅格底图（/basemap-raster/，见
+   * cesium-basemap.ts）；false/null 关闭（纯色地面）；对象合并
+   * 覆盖模板/范围/级别/署名（私有化换区域包）。
+   */
+  basemap?: Partial<CesiumBasemapOptions> | false | null;
+  /**
+   * 底图之上的同源影像叠加模板（{z}/{x}/{y}，如黄山 hillshade）；
+   * 缺省无叠加。底图本身由 basemap 选项控制，不再靠此项充当。
    */
   imageryUrlTemplate?: string | null;
   imageryCredit?: string;
@@ -111,6 +128,7 @@ export class AtlasCesiumView {
   private pickHandler: CesiumTypes.ScreenSpaceEventHandler | null = null;
   private destroyed = false;
   private terrainState: CesiumTerrainState = ellipsoidTerrainState();
+  private basemapState: CesiumBasemapState = cesiumBasemapState(null);
   private terrainLoadToken = 0;
 
   private constructor(
@@ -152,18 +170,21 @@ export class AtlasCesiumView {
       throw new Error(`Cesium 容器不存在：${String(options.container)}`);
     }
 
-    const baseLayer = options.imageryUrlTemplate
+    const resolvedBasemap = resolveCesiumBasemap(options.basemap);
+    const baseLayer = resolvedBasemap
       ? new Cesium.ImageryLayer(
           new Cesium.UrlTemplateImageryProvider({
-            url: options.imageryUrlTemplate,
-            credit: options.imageryCredit,
-            rectangle: options.imageryRectangle
-              ? Cesium.Rectangle.fromDegrees(...options.imageryRectangle)
+            url: resolvedBasemap.urlTemplate,
+            credit: resolvedBasemap.credit,
+            rectangle: resolvedBasemap.rectangle
+              ? Cesium.Rectangle.fromDegrees(...resolvedBasemap.rectangle)
               : undefined,
-            minimumLevel: options.imageryMinimumLevel,
-            maximumLevel: options.imageryMaximumLevel,
+            minimumLevel: resolvedBasemap.minimumLevel,
+            maximumLevel: resolvedBasemap.maximumLevel,
+            tileWidth: resolvedBasemap.tileSize ?? 512,
+            tileHeight: resolvedBasemap.tileSize ?? 512,
           }),
-          { alpha: options.imageryAlpha ?? 1 })
+          { alpha: resolvedBasemap.alpha ?? 1 })
       : false;
     const viewer = new Cesium.Viewer(container, {
       animation: false,
@@ -203,6 +224,22 @@ export class AtlasCesiumView {
     scene.globe.depthTestAgainstTerrain = false;
 
     const view = new AtlasCesiumView(Cesium, viewer, { ...options, baseUrl });
+    view.basemapState = cesiumBasemapState(resolvedBasemap);
+    // 叠加影像（如黄山 hillshade）加在底图之上，范围外透明不请求，
+    // 与底图覆盖区不重叠时互不冲突；底图关闭时叠加层仍可单独呈现。
+    if (options.imageryUrlTemplate) {
+      viewer.imageryLayers.add(new Cesium.ImageryLayer(
+        new Cesium.UrlTemplateImageryProvider({
+          url: options.imageryUrlTemplate,
+          credit: options.imageryCredit,
+          rectangle: options.imageryRectangle
+            ? Cesium.Rectangle.fromDegrees(...options.imageryRectangle)
+            : undefined,
+          minimumLevel: options.imageryMinimumLevel,
+          maximumLevel: options.imageryMaximumLevel,
+        }),
+        { alpha: options.imageryAlpha ?? 1 }));
+    }
     view.bindPicking();
     if (normalizeTerrainUrl(options.terrainUrl)) {
       // 真地形加载失败只降级椭球并明示（setTerrainUrl 内部处理），
@@ -217,6 +254,11 @@ export class AtlasCesiumView {
 
   getTerrainState(): CesiumTerrainState {
     return { ...this.terrainState };
+  }
+
+  /** 三维底图口径（默认同源底图/已关闭/覆盖范围），供业务明示。 */
+  getBasemapState(): CesiumBasemapState {
+    return { ...this.basemapState };
   }
 
   /**

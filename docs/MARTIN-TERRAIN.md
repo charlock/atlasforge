@@ -224,6 +224,15 @@ docker compose -f deploy/docker-compose.yml \
 - 三个监听目录 source id 必须唯一，重名包后启动者覆盖/报错以
   Martin 日志为准，发布前查 catalog。
 - 地形只有黄山 DEM 范围；扩围需新 DEM 数据与授权登记后重跑
-  生成脚本发布新版本目录。影像底图仍无（纯色地表，明示）。
+  生成脚本发布新版本目录。三维底图已补（2027-01-02，主人截图实测三维地面纯色后修复）：
+`pipeline/render_basemap_raster.py` 构建期从自有离线矢量包
+（PMTiles）+ 同一份 style.json 用 MapLibre 无头渲染 512px PNG
+XYZ 瓦片（z10–15，含中文标签），同源供给 `/basemap-raster/`，
+SDK 默认作 Cesium baseLayer（`basemap: false` 可关、对象可覆盖
+模板/范围），黄山 hillshade 为其上叠加层。覆盖仅离线包 bounds
+（陆家嘴），范围外纯色地面明示；瓦片不进 git（manifest 入仓），
+部署同步到 VPS `data/basemap-raster/` 并 chmod a+rX。换区域包后
+重跑渲染脚本并同步新瓦片 + manifest，SDK 默认 bounds 须随包更新
+（或经 basemap 选项覆盖）。
 - 未来升级 Martin ≥1.11 后可改原生目录 watch 并退役监督脚本，
   `deploy/martin.yaml` 目录配置可直接沿用。
