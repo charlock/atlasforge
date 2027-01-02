@@ -102,7 +102,8 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
   overflow:hidden}
 .maplibregl-ctrl-group button{
   display:inline-flex;align-items:center;justify-content:center;gap:4px;
-  min-width:36px;min-height:36px;padding:4px 6px;
+  min-width:36px;min-height:36px;padding:4px 6px;white-space:nowrap;
+  flex:none;
   border:0;background:transparent;color:var(--ux-ink);cursor:pointer;
   font-size:var(--ux-fs-note)}
 .maplibregl-ctrl-group button+button{
@@ -360,8 +361,7 @@ export function decorateMapControls(root: ParentNode = document): void {
   }
   // 测量/导出弹窗等按 title 识别的图标按钮（无文字或仅图标）
   root.querySelectorAll<HTMLElement>(
-    ".maplibregl-measures button, .gl-export-zoom__button, " +
-    ".gl-export-dialog__close",
+    ".maplibregl-measures button, .gl-export-zoom__button",
   ).forEach((btn) => {
     const hit = CTRL_TITLE_ICONS.find(([re]) => re.test(btn.title));
     if (hit) setButtonIcon(btn, hit[1]);
