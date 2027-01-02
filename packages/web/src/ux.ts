@@ -167,8 +167,7 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
 .maplibregl-legend-group-collapse::before,
 .maplibregl-legend-style-button::before{
   content:none!important;display:none!important}
-.maplibregl-ctrl-group:has(> .maplibregl-legend-list[style*="block"]),
-.maplibregl-ctrl-group:has(> .style-switcher-container){
+.maplibregl-ctrl-group:has(> .maplibregl-legend-list[style*="block"]){
   border:0;background:transparent;box-shadow:none;border-radius:0;
   overflow:visible}
 .maplibregl-legend-list{margin:0!important;padding:10px 12px 12px;
@@ -215,7 +214,8 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
   to{opacity:1;transform:none}}
 .ux-glass,.maplibregl-popup-content,.gl-export-dialog,
 .maplibregl-legend-list,[data-atlas-tool].maplibregl-ctrl-group,
-.style-switcher-container{
+.style-switcher-container,
+.maplibregl-ctrl-group:has(> .style-switcher-list){
   background:var(--ux-glass-bg)!important;color:var(--ux-glass-ink);
   border:1px solid var(--ux-glass-border)!important;
   border-radius:var(--ux-glass-radius)!important;
@@ -264,7 +264,8 @@ details.ux-log>summary:focus-visible{outline:2px solid var(--ux-accent);
 @media (prefers-reduced-motion:reduce){
   .ux-glass,.maplibregl-popup-content,.gl-export-dialog,
   .maplibregl-legend-list,[data-atlas-tool].maplibregl-ctrl-group,
-  .style-switcher-container{animation:none}
+  .style-switcher-container,
+  .maplibregl-ctrl-group:has(> .style-switcher-list){animation:none}
   .ux-glass button{transition:none}
   .ux-glass button:hover{transform:none}}
 
