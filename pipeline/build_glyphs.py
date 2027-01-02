@@ -200,6 +200,13 @@ def field_varint(number: int, value: int) -> bytes:
     return varint((number << 3) | 0) + varint(value)
 
 
+def field_sint32(number: int, value: int) -> bytes:
+    # glyphs.proto 的 left/top 是 sint32，须 zigzag 编码；
+    # 曾按 int64 符号扩展写负数，MapLibre 解出天文偏移，
+    # left<0 的 Latin/数字字形全部不渲染（2027-01-02 测量标签实测）
+    return varint((number << 3) | 0) + varint((value << 1) ^ (value >> 31))
+
+
 def field_bytes(number: int, data: bytes) -> bytes:
     return varint((number << 3) | 2) + varint(len(data)) + data
 
@@ -213,8 +220,8 @@ def encode_range_pbf(fontstack: str, range_start: int, glyphs: list) -> bytes:
             glyph += field_bytes(2, bitmap)
         glyph += field_varint(3, width)
         glyph += field_varint(4, height)
-        glyph += field_varint(5, left)
-        glyph += field_varint(6, top)
+        glyph += field_sint32(5, left)
+        glyph += field_sint32(6, top)
         glyph += field_varint(7, advance)
         stack += field_bytes(3, glyph)
     return field_bytes(1, stack)
